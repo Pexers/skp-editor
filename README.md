@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="public/logo.svg" alt="SKP Editor" width="147" height="28.5"></h1>
+<h1><img src=".github/assets/logo.svg" alt="SKP Editor" width="147" height="28.5"></h1>
 
 **Messy `.skp` model? Clean it up. Shrink the file. Get back to designing.**
 

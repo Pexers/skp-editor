@@ -127,9 +127,9 @@ main { padding: 1.5rem; max-width: 1440px; margin: 0 auto; }
 /* ---------- credits ---------- */
 .credits {
   display: flex; flex-direction: column; align-items: center; gap: 0.35rem;
-  padding: 2rem 1.5rem 2.5rem; text-align: center; color: var(--muted); font-size: 0.85rem;
+  padding: 2rem 1.5rem 2.5rem; text-align: center; color: var(--muted); font-size: 0.95rem;
 }
-.credits p { margin: 0; max-width: 40rem; }
+.credits p { margin: 0; max-width: 44rem; }
 .credits a { color: var(--text); font-weight: 600; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
 .credits a:hover { color: var(--accent); text-decoration-color: currentColor; }
 .credits .star-link {
@@ -138,7 +138,7 @@ main { padding: 1.5rem; max-width: 1440px; margin: 0 auto; }
   text-decoration: none; box-shadow: var(--shadow); transition: all 0.2s;
 }
 .credits .star-link:hover { border-color: var(--accent); transform: translateY(-1px); }
-.credits .gh { width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.credits .gh { width: 18px; height: 18px; fill: currentColor; stroke: none; }
 .credits .star-link:hover .gh { animation: wiggle 0.5s ease; }
 @keyframes wiggle { 25% { transform: rotate(-12deg); } 75% { transform: rotate(12deg); } }
 @media (prefers-reduced-motion: reduce) { .credits .star-link:hover, .credits .star-link:hover .gh { transform: none; animation: none; } }

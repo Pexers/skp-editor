@@ -110,3 +110,5 @@ or other Node-only APIs.
 - `public/app.js`, `public/colors.js`: UI and the palette for colour naming.
 - `scripts/vendor.js`: copies fflate and jSquash from `node_modules` into
   `public/vendor/` (generated during the Docker build, git-ignored).
+- `.github/assets/`: images used only on GitHub (README logo, social preview).
+  Not deployed; images the site loads go in `public/`.
