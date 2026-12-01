@@ -64,6 +64,11 @@ and make it smaller, all without installing anything.
 - **Reduce file size** lists exactly what it will do before you apply it.
   Only JPG and PNG textures are rewritten; other formats are left untouched.
 
+**Appearance**
+
+- Light and dark themes. It starts with your system setting; the button in
+  the top bar switches between light and dark and remembers your choice.
+
 ## Getting started
 
 ### Online

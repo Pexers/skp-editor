@@ -956,6 +956,33 @@ async function save() {
   }
 }
 
+// ---------- theme ----------
+
+// Follows the system setting until the user picks a theme with the toggle.
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+let themePref = (() => { try { return localStorage.getItem('theme'); } catch { return null; } })();
+if (themePref !== 'light' && themePref !== 'dark') themePref = null;
+
+function currentTheme() {
+  return themePref || (systemDark.matches ? 'dark' : 'light');
+}
+
+function applyTheme() {
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme;
+  const next = theme === 'dark' ? 'light' : 'dark';
+  const btn = $('#theme-btn');
+  btn.querySelector('use').setAttribute('href', `#i-theme-${next}`);
+  btn.title = `Switch to ${next} mode`;
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function toggleTheme() {
+  themePref = currentTheme() === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('theme', themePref); } catch { /* storage blocked: the choice lasts until the page is closed */ }
+  applyTheme();
+}
+
 // ---------- wiring ----------
 
 function switchTab(tab) {
@@ -1002,6 +1029,9 @@ document.addEventListener('keydown', (e) => {
 $('#download-btn').addEventListener('click', () => download('download'));
 $('#brand').addEventListener('click', startOver);
 $('#start-over-hint .callout-close').addEventListener('click', hideStartOverHint);
+$('#theme-btn').addEventListener('click', toggleTheme);
+systemDark.addEventListener('change', applyTheme);
+applyTheme();
 window.addEventListener('beforeunload', (e) => { if (changeCount() || state.undownloaded) e.preventDefault(); });
 
 console.info('%cSKP Editor%c is open source. Curious how it works, or want to help? https://github.com/Pexers/skp-editor',

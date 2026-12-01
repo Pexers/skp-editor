@@ -108,6 +108,10 @@ or other Node-only APIs.
 - `public/lib/bytes.js`: byte helpers shared by the modules above.
 - `public/worker.js`: Web Worker that holds the open file and runs import, save and download.
 - `public/app.js`, `public/colors.js`: UI and the palette for colour naming.
+- `public/styles.css`: use the colour tokens in `:root`, not hard-coded colours;
+  the dark palette is in `:root[data-theme="dark"]`. A script in
+  `index.html` sets `data-theme` before first paint (saved choice, else the
+  system setting).
 - `scripts/vendor.js`: copies fflate and jSquash from `node_modules` into
   `public/vendor/` (generated during the Docker build, git-ignored).
 - `.github/assets/`: images used only on GitHub (README logo, social preview).
