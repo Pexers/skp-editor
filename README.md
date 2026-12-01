@@ -1,9 +1,92 @@
-# SKP Editor
+<div align="center">
 
-A web app for editing `.skp` model files in your browser. Everything runs on
-your device: the file is never uploaded anywhere. Your original file is never
-changed: you download an edited copy, and every save is checked before it can
-be downloaded.
+<h1><img src="public/logo.svg" alt="SKP Editor" width="147" height="28.5"></h1>
+
+**Rename, clean up and shrink `.skp` models, directly from your browser.**
+
+[![Deploy](https://github.com/Pexers/skp-editor/actions/workflows/pages.yml/badge.svg)](https://github.com/Pexers/skp-editor/actions/workflows/pages.yml)
+[![License](https://img.shields.io/github/license/Pexers/skp-editor)](LICENSE)
+
+[**Open the editor**](https://pexers.github.io/skp-editor/) ·
+[Report a bug](https://github.com/Pexers/skp-editor/issues) ·
+[Request a feature](https://github.com/Pexers/skp-editor/issues)
+
+</div>
+
+---
+
+SKP Editor is a free, open-source web app for editing `.skp` model files.
+Rename materials and components, set authors, see what makes a file heavy
+and make it smaller, all without installing anything.
+
+- **Private by design.** Everything runs on your device. Your file is never
+  uploaded anywhere, and the site has no server-side code.
+- **Safe.** Your original file is never changed. You download an edited
+  copy, and every save is checked against the original before it can be
+  downloaded.
+- **Open.** Every line of code is here, so you can check exactly what
+  happens to your file.
+
+## Table of contents
+
+- [Features](#features)
+- [Getting started](#getting-started)
+- [Supported `.skp` versions](#supported-skp-versions)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Features
+
+**Materials**
+
+- Rename materials, or name them automatically by their colour.
+- Download a material's texture, remove it (keeping its average colour), or
+  convert a 3D material to 2D.
+- 3D materials are previewed as a cube and 2D materials as a flat swatch.
+  Colourised materials (textures recoloured with the material colour) show
+  the recoloured swatch stored in the file, not the raw image.
+- Materials have no authors, and tag colours (e.g. `Layer_Layer0`) are not
+  listed.
+
+**Components and groups**
+
+- Rename them, set authors and spot duplicates. A renamed item shows its
+  previous name, with a link to restore it.
+- Each card says which components or groups it's placed inside. **Inner**
+  marks items placed inside a component and **Grouped** items placed inside
+  a group. The **Placement** filter shows items at the top level, inside a
+  component, or inside a group.
+
+**File size**
+
+- See what takes up space, then shrink textures and recompress the file.
+- **Reduce file size** lists exactly what it will do before you apply it.
+  Only JPG and PNG textures are rewritten; other formats are left untouched.
+
+## Getting started
+
+### Online
+
+Open **[pexers.github.io/skp-editor](https://pexers.github.io/skp-editor/)**,
+drop in a `.skp` file, edit, click **Save changes**, then **Download .skp**.
+To edit another file, or a downloaded copy, click the logo to start over.
+
+Requires a recent desktop browser (Chrome, Edge, Firefox or Safari 16.4+),
+with enough memory for a few copies of the model.
+
+### Run it locally
+
+Requires [Docker](https://docs.docker.com/get-docker/).
+
+```sh
+git clone https://github.com/Pexers/skp-editor.git
+cd skp-editor
+docker compose up -d --build
+```
+
+Open <http://localhost:8080>. Stop it with `docker compose down`.
 
 ## Supported `.skp` versions
 
@@ -16,78 +99,63 @@ record. A successful import or save does not confirm full compatibility.
 Keep the original and check that the edited copy opens and looks as expected
 in the application you use to view the model.
 
-## Features
-
-- **Materials:** rename, download the texture, remove a
-  texture (keeps its average colour), convert 3D materials to 2D, name by colour.
-  3D materials are previewed as a cube and 2D materials as a flat swatch.
-  Colourised materials (textures recoloured with the material colour) show the
-  recoloured swatch stored in the file, not the raw image. Materials have no
-  authors, and tag colours (e.g. `Layer_Layer0`) are not listed, as in the
-  desktop application.
-- **Components and groups:** rename, set authors, spot duplicates. A renamed
-  item shows its previous name, with a link to restore it. Each card says
-  which components or groups it's placed inside. **Inner** marks items placed
-  inside a component and **Grouped** items placed inside a group; the desktop
-  application shows them inside their parent in the Outliner. The
-  **Placement** filter shows items at the top level, inside a component, or
-  inside a group.
-- **Filter**, **Sort** (by size, largest first, by default; or by name) and
-  **Actions** menus for each tab, including find & replace and bulk author
-  edits for components.
-- **File size:** see what takes up space, then shrink textures and recompress
-  the file. **Reduce file size** lists exactly what it will do before you
-  apply it. Only JPG and PNG textures are rewritten; other formats are left
-  untouched.
-
 ## How it works
 
-The site is static files only, with no server-side code. Reading, editing,
-checking and recompressing the file all happen in a background thread of the
-browser tab (a Web Worker). Textures are re-encoded with WebAssembly builds of
-MozJPEG and a PNG encoder ([jSquash](https://github.com/jamsinclair/jSquash)),
-and ZIP compression uses [fflate](https://github.com/101arrowz/fflate). Closing
-the tab discards everything.
+A `.skp` file is a short header followed by a ZIP archive. The model itself
+is in `model.dat`, and textures and thumbnails are separate entries.
 
-Requires a recent desktop browser (Chrome, Edge, Firefox or Safari 16.4+), with
-enough memory for a few copies of the model.
+The site is static files only. Reading, editing, checking and recompressing
+the file all happen in a background thread of the browser tab (a Web Worker).
+Textures are re-encoded with WebAssembly builds of MozJPEG and a PNG encoder
+([jSquash](https://github.com/jamsinclair/jSquash)), and ZIP compression uses
+[fflate](https://github.com/101arrowz/fflate). Closing the tab discards
+everything.
 
-## Run
+Every save edits a private copy and is then checked by an independent
+verifier. Only the parts you asked to change may differ; everything else
+must stay byte-for-byte identical. If the check fails, the save is rejected
+and your last good version is kept.
 
-Requires Docker.
+## Development
 
-```sh
-docker compose up -d --build
-```
+Everything is built, run and tested through Docker Compose. You don't need
+Node.js installed.
 
-Open <http://localhost:8080>, drop in a `.skp` file, edit, **Save changes**,
-then **Download .skp**. To edit another file, or a downloaded copy, click
-the logo to start over.
+| Task | Command |
+|---|---|
+| Build and start the app | `docker compose up -d --build` |
+| View logs | `docker compose logs -f skp-editor` |
+| Run the tests | `docker compose run --rm --build test` |
+| Stop | `docker compose down` |
 
-Stop it with `docker compose down`.
+The tests need a sample model at `fixtures/sample.skp` (it's git-ignored).
+Without it, they're skipped. They run the same modules the browser loads, in
+Node.
 
-## Deploy to GitHub Pages
+## Contributing
 
-The workflow in `.github/workflows/pages.yml` builds the site and publishes it
-on every push to `main`. Enable it once in the repository's **Settings → Pages
-→ Build and deployment**, by setting **Source** to **GitHub Actions**. It can
-also be started by hand from the **Actions** tab.
+Contributions are welcome! Bug reports, ideas and pull requests all help.
 
-## Test
+1. For bugs, [open an issue](https://github.com/Pexers/skp-editor/issues)
+   describing what you did, what you expected and what happened. Mention
+   the `.skp` version if you know it. Please don't attach models you're not
+   allowed to share.
+2. For larger changes, open an issue first so we can agree on the approach.
+3. Fork the repository, create a branch, make your change and run the
+   tests.
+4. Open a pull request.
 
-Put a sample model at `fixtures/sample.skp`, then:
+Before you start, read [AGENTS.md](AGENTS.md). It explains the rules that
+keep edited files safe to open, such as:
 
-```sh
-docker compose run --rm --build test
-```
+- every save goes through `saveSafely` and the verifier;
+- untouched entries and records are written back byte-for-byte;
+- a new kind of edit widens the verifier for exactly that field and nothing
+  else.
 
-The tests run the same modules the browser loads, in Node.
+## License
 
-## How sizes are counted
+Released under the [Apache License 2.0](LICENSE).
 
-Components and groups are stored the same way: each has its own definition with
-its own geometry, in one flat list. A group is not just a container. Its size is
-the geometry drawn directly inside it (faces and edges), plus a small reference
-for each component placed in it. A component's geometry is stored once, on its
-own card, however many times it is placed. Each copy of a group stores its
-geometry again, which is why groups can take up more space than components.
+Made by [Pexers](https://github.com/Pexers). If SKP Editor saved you some
+time, consider giving it a ⭐.
