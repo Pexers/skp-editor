@@ -2,7 +2,7 @@
 
 <h1><img src="public/logo.svg" alt="SKP Editor" width="147" height="28.5"></h1>
 
-**Rename, clean up and shrink `.skp` models, directly from your browser.**
+**Messy `.skp` model? Clean it up. Shrink the file. Get back to designing.**
 
 [![Deploy](https://github.com/Pexers/skp-editor/actions/workflows/pages.yml/badge.svg)](https://github.com/Pexers/skp-editor/actions/workflows/pages.yml)
 [![License](https://img.shields.io/github/license/Pexers/skp-editor)](LICENSE)
@@ -33,7 +33,6 @@ and make it smaller, all without installing anything.
 - [Getting started](#getting-started)
 - [Supported `.skp` versions](#supported-skp-versions)
 - [How it works](#how-it-works)
-- [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -115,22 +114,6 @@ Every save edits a private copy and is then checked by an independent
 verifier. Only the parts you asked to change may differ; everything else
 must stay byte-for-byte identical. If the check fails, the save is rejected
 and your last good version is kept.
-
-## Development
-
-Everything is built, run and tested through Docker Compose. You don't need
-Node.js installed.
-
-| Task | Command |
-|---|---|
-| Build and start the app | `docker compose up -d --build` |
-| View logs | `docker compose logs -f skp-editor` |
-| Run the tests | `docker compose run --rm --build test` |
-| Stop | `docker compose down` |
-
-The tests need a sample model at `fixtures/sample.skp` (it's git-ignored).
-Without it, they're skipped. They run the same modules the browser loads, in
-Node.
 
 ## Contributing
 
