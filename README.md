@@ -1,8 +1,20 @@
 # SKP Editor
 
-A web app for editing `.skp` model files in your browser. Your original file
-is never changed: you download an edited copy, and every save is checked
-before it can be downloaded.
+A web app for editing `.skp` model files in your browser. Everything runs on
+your device: the file is never uploaded anywhere. Your original file is never
+changed: you download an edited copy, and every save is checked before it can
+be downloaded.
+
+## Supported `.skp` versions
+
+The only `.skp` format version tested so far is **27.0.0**, as recorded in
+the test model's file header. This is a file format version, not an
+application release number. There is no verified compatibility range yet.
+
+Older or newer `.skp` files may open, but the editor may not recognize every
+record. A successful import or save does not confirm full compatibility.
+Keep the original and check that the edited copy opens and looks as expected
+in the application you use to view the model.
 
 ## Features
 
@@ -28,6 +40,18 @@ before it can be downloaded.
   apply it. Only JPG and PNG textures are rewritten; other formats are left
   untouched.
 
+## How it works
+
+The site is static files only, with no server-side code. Reading, editing,
+checking and recompressing the file all happen in a background thread of the
+browser tab (a Web Worker). Textures are re-encoded with WebAssembly builds of
+MozJPEG and a PNG encoder ([jSquash](https://github.com/jamsinclair/jSquash)),
+and ZIP compression uses [fflate](https://github.com/101arrowz/fflate). Closing
+the tab discards everything.
+
+Requires a recent desktop browser (Chrome, Edge, Firefox or Safari 16.4+), with
+enough memory for a few copies of the model.
+
 ## Run
 
 Requires Docker.
@@ -42,6 +66,13 @@ editing: use **Import another** or drop it anywhere on the page.
 
 Stop it with `docker compose down`.
 
+## Deploy to GitHub Pages
+
+The workflow in `.github/workflows/pages.yml` builds the site and publishes it
+on every push to `main`. Enable it once in the repository's **Settings → Pages
+→ Build and deployment**, by setting **Source** to **GitHub Actions**. It can
+also be started by hand from the **Actions** tab.
+
 ## Test
 
 Put a sample model at `fixtures/sample.skp`, then:
@@ -50,15 +81,7 @@ Put a sample model at `fixtures/sample.skp`, then:
 docker compose run --rm --build test
 ```
 
-## Configuration
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `PORT` | `8080` | HTTP port inside the container |
-| `MAX_FILE_MB` | `500` | Maximum upload size |
-
-Uploaded files are kept in memory only and are discarded after an hour of
-inactivity.
+The tests run the same modules the browser loads, in Node.
 
 ## How sizes are counted
 

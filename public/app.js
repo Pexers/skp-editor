@@ -4,7 +4,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const state = {
-  id: null,
+  loaded: false,
   data: null,      // { materials, components, sizes } as last saved
   original: null,  // { materials, components }: Map id -> name as imported, to show previous names
   edits: emptyEdits(),
@@ -55,11 +55,69 @@ function icon(name) {
   return svg;
 }
 
-async function api(url, options) {
-  const res = await fetch(url, options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `Request failed (${res.status}).`);
-  return body;
+// ---------- file processing ----------
+
+// Files are read, edited and verified by a worker on this device; nothing is uploaded.
+const WORKER_FAILED = "The editor couldn't start in this browser. Please use a recent version of Chrome, Edge, Firefox or Safari.";
+const worker = new Worker('worker.js', { type: 'module' });
+const pending = new Map();
+let nextCall = 0;
+let workerFailed = false;
+
+worker.addEventListener('message', ({ data: { id, result, error } }) => {
+  const call = pending.get(id);
+  pending.delete(id);
+  if (error) call.reject(new Error(error));
+  else call.resolve(result);
+});
+
+worker.addEventListener('error', (e) => {
+  e.preventDefault();
+  workerFailed = true;
+  for (const call of pending.values()) call.reject(new Error(WORKER_FAILED));
+  pending.clear();
+});
+
+function call(type, args, transfer = []) {
+  if (workerFailed) return Promise.reject(new Error(WORKER_FAILED));
+  return new Promise((resolve, reject) => {
+    const id = ++nextCall;
+    pending.set(id, { resolve, reject });
+    worker.postMessage({ id, type, args }, transfer);
+  });
+}
+
+// Previews arrive as images; each new listing replaces the previous links.
+let objectUrls = [];
+function withUrls(data) {
+  objectUrls.forEach((u) => URL.revokeObjectURL(u));
+  objectUrls = [];
+  const url = (blob) => {
+    if (!blob) return null;
+    const u = URL.createObjectURL(blob);
+    objectUrls.push(u);
+    return u;
+  };
+  data.materials.forEach((m) => { m.preview = url(m.preview); });
+  data.components.forEach((c) => { c.thumbnail = url(c.thumbnail); });
+  return data;
+}
+
+function downloadBlob({ fileName, blob }) {
+  const url = URL.createObjectURL(blob);
+  const link = el('a', { href: url, download: fileName, hidden: true });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+async function download(type, args) {
+  try {
+    downloadBlob(await call(type, args));
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 // ---------- toasts & dialogs ----------
@@ -167,15 +225,14 @@ async function importFile(file) {
     const ok = await openDialog({ title: 'Discard unsaved changes?', body: el('p', {}, 'Importing a new file will discard your unsaved changes.'), okText: 'Discard and import', danger: true });
     if (!ok) return;
   }
-  const form = new FormData();
-  form.append('file', file);
   document.body.classList.add('busy');
   toast(`Reading ${file.name}…`);
   try {
-    const data = await api('/api/files', { method: 'POST', body: form });
+    const bytes = await file.arrayBuffer();
+    const data = withUrls(await call('open', { data: bytes, name: file.name }, [bytes]));
     const names = (list) => new Map(list.map((x) => [x.id, x.name]));
     const original = { materials: names(data.materials), components: names(data.components) };
-    Object.assign(state, { id: data.id, data, original, edits: emptyEdits() });
+    Object.assign(state, { loaded: true, data, original, edits: emptyEdits() });
     $('#import').hidden = true;
     $('#editor').hidden = false;
     $('#file-info').hidden = false;
@@ -202,7 +259,7 @@ function render() {
   updateChangeCount();
 }
 
-// Parts of the file, in the order shown. Keys match the server's sizeBreakdown().
+// Parts of the file, in the order shown. Keys match SkpFile.sizeBreakdown().
 const SIZE_PARTS = [
   ['model', 'Model geometry', 'Faces, edges, components and groups'],
   ['textures', 'Material images', 'Texture images used by materials'],
@@ -431,7 +488,7 @@ const VIEWS = {
       const hasTexture = m.textured && !m.solid && !edit.removeTexture && m.imageEditable;
       const toggle = (field, value) => () => { setEdit('materials', m, field, value); redraw(); };
       return [
-        m.textured && el('a', { class: 'icon-btn', title: 'Download image', href: `/api/files/${state.id}/materials/${encodeURIComponent(m.id)}/image`, download: m.imageName || '' }, icon('download')),
+        m.textured && iconButton('download', 'Download image', () => download('materialImage', { id: m.id })),
         m.editable && iconButton('palette', `Name by colour (${colorName(m.color)})`, () => { nameByColour(m); redraw(); }),
         hasTexture && iconButton('shrink', edit.optimize ? 'Cancel texture optimization' : `Optimize texture (max ${DEFAULT_OPTIMIZE.maxSize} px)`,
           toggle('optimize', edit.optimize ? null : DEFAULT_OPTIMIZE), { active: Boolean(edit.optimize) }),
@@ -706,7 +763,7 @@ async function actionReduceSize() {
   const textureList = el('ul', { class: 'plan-textures' });
   const listToggle = el('summary', {});
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  // Same rule as the server: fit inside max × max, keeping the aspect ratio, never enlarging.
+  // Same rule as SkpFile.optimizeMaterialImage: fit inside max × max, keeping the aspect ratio, never enlarging.
   const resized = (m, max) => {
     const scale = m.pixels ? Math.min(1, max / Math.max(...m.pixels)) : 1;
     return scale < 1 ? m.pixels.map((p) => Math.max(1, Math.round(p * scale))) : null;
@@ -839,20 +896,16 @@ async function save() {
   $('#save-btn span').textContent = 'Saving & verifying…';
   updateChangeCount();
   try {
-    const data = await api(`/api/files/${state.id}/save`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state.edits),
-    });
+    const data = withUrls(await call('save', { edits: state.edits }));
     Object.assign(state, { data, edits: emptyEdits() });
-    const link = $('#download-btn');
-    link.href = `/api/files/${state.id}/download`;
-    link.hidden = false;
+    $('#download-btn').hidden = false;
     const diff = data.size - data.previousSize;
     const pct = data.previousSize ? Math.round((Math.abs(diff) / data.previousSize) * 100) : 0;
     const sizeNote = diff < 0 ? ` · ${formatBytes(data.previousSize)} → ${formatBytes(data.size)} (−${pct}%)` : '';
     toast(`Saved and verified${sizeNote}. Download the edited copy when you're done.`, 'success', 7000);
     render();
   } catch (err) {
-    // The server keeps the last good version; unsaved edits stay so nothing is lost.
+    // The worker keeps the last good version; unsaved edits stay so nothing is lost.
     toast(err.message, 'error');
   } finally {
     state.busy = false;
@@ -892,7 +945,8 @@ for (const name of Object.keys(DROPDOWNS)) {
 document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) closeDropdowns(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDropdowns();
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && state.id) { e.preventDefault(); save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && state.loaded) { e.preventDefault(); save(); }
 });
 $('#new-btn').addEventListener('click', () => $('#file-input').click());
+$('#download-btn').addEventListener('click', () => download('download'));
 window.addEventListener('beforeunload', (e) => { if (changeCount()) e.preventDefault(); });

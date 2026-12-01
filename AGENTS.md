@@ -5,12 +5,12 @@ Guidance for AI agents and contributors working on this repository.
 ## Always use Docker
 
 Run, build and test this project **only through Docker Compose**. Do not run
-`npm install`, `npm start`, `node server.js` or `npm test` on the host, and do
-not commit a host `node_modules/`.
+`npm install`, `npm test` or `node` on the host, and do not commit a host
+`node_modules/` or `public/vendor/`.
 
 | Task | Command |
 |---|---|
-| Build and start the app | `docker compose up -d --build` |
+| Build and start the app (static site on nginx) | `docker compose up -d --build` |
 | Open the UI | <http://localhost:8080> |
 | View logs | `docker compose logs -f skp-editor` |
 | Stop | `docker compose down` |
@@ -60,8 +60,9 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 - Keep the container layout: same header, same entries, same order, same
   compression method per entry. Only standard deflate is used.
 - Images keep their original file name and format. JPEGs are written as
-  baseline (not progressive) and PNGs as standard non-palette PNG; don't use
-  sharp's `mozjpeg` preset, which forces progressive output. Only `.jpg`,
+  baseline (not progressive) and PNGs as standard non-palette PNG; MozJPEG
+  defaults to progressive, so always encode with `progressive: false` and
+  `baseline: true` (`public/lib/images.js`). Only `.jpg`,
   `.jpeg` and `.png` textures are rewritten. `verifySave` rejects any
   rewritten image that breaks these rules.
 - Do not remove, add or rename entries, and do not change `model.dat`
@@ -71,8 +72,8 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 
 ## Never corrupt a file
 
-- Every save must go through `SkpFile.saveSafely` (`lib/skp.js`). It edits a
-  private copy and runs `verifySave` (`lib/verify.js`) before anything is
+- Every save must go through `SkpFile.saveSafely` (`public/lib/skp.js`). It edits a
+  private copy and runs `verifySave` (`public/lib/verify.js`) before anything is
   returned. Do not add another save path.
 - `verifySave` allows changes only to component and group definition names,
   the attribute block of a definition's own entity (where authors live), and
@@ -86,16 +87,26 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
   `0x32cc`) is the key of its `materials/<key>/` folder, and changing it makes
   the material load blank (white). Materials have no authors. The verifier
   rejects any change to a material record.
-- The server stores only verified buffers. A failed save must leave the last
+- The worker keeps only verified buffers. A failed save must leave the last
   good version in place.
 - Untouched ZIP entries and `model.dat` records are written back byte-for-byte.
   Keep it that way.
 
 ## Layout
 
-- `lib/zip.js`: ZIP reader and writer that keeps unedited entries byte-for-byte.
-- `lib/tlv.js`: lazy parser for the `model.dat` record tree (2-byte tag, 4-byte length).
-- `lib/skp.js`: materials, components, authors, texture optimization and removal, 3D→2D, `saveSafely`.
-- `lib/verify.js`: independent check of every saved file.
-- `server.js`: Express API (import, save, download); sessions are kept in memory only.
-- `public/`: static UI with no build step (`app.js`, `colors.js` palette for colour naming).
+The app is a static site with no server-side code and no bundler, deployed to
+GitHub Pages by `.github/workflows/pages.yml`. Model files never leave the
+browser. `public/lib/` is plain ES modules that run both in the browser and in
+Node (for the tests): use `Uint8Array` and `public/lib/bytes.js`, not `Buffer`
+or other Node-only APIs.
+
+- `public/lib/zip.js`: ZIP reader and writer that keeps unedited entries byte-for-byte.
+- `public/lib/tlv.js`: lazy parser for the `model.dat` record tree (2-byte tag, 4-byte length).
+- `public/lib/skp.js`: materials, components, authors, texture optimization and removal, 3D→2D, `saveSafely`.
+- `public/lib/verify.js`: independent check of every saved file.
+- `public/lib/images.js`: JPEG/PNG decoding and encoding (jSquash WebAssembly), resizing, tinting.
+- `public/lib/bytes.js`: byte helpers shared by the modules above.
+- `public/worker.js`: Web Worker that holds the open file and runs import, save and download.
+- `public/app.js`, `public/colors.js`: UI and the palette for colour naming.
+- `scripts/vendor.js`: copies fflate and jSquash from `node_modules` into
+  `public/vendor/` (generated during the Docker build, git-ignored).

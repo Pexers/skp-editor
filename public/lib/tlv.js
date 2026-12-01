@@ -1,11 +1,12 @@
-'use strict';
-
 // model.dat is a tree of records: 2-byte tag, 4-byte length, then the value.
 // A value is either raw data or a sequence of child records. Children are only
 // parsed on demand, and untouched subtrees are written back byte-for-byte.
-const HEADER = 6;
+import { u16, u32, setU16, setU32, utf8, text } from './bytes.js';
 
-class TlvNode {
+const HEADER = 6;
+const toBytes = (v) => (typeof v === 'string' ? utf8(v) : v);
+
+export class TlvNode {
   constructor(tag, value, children = null) {
     this.tag = tag;
     this._value = value;
@@ -13,7 +14,7 @@ class TlvNode {
   }
 
   static leaf(tag, value) {
-    return new TlvNode(tag, Buffer.isBuffer(value) ? value : Buffer.from(value, 'utf8'));
+    return new TlvNode(tag, toBytes(value));
   }
 
   static container(tag, children) {
@@ -25,8 +26,8 @@ class TlvNode {
     let p = 0;
     while (p < buf.length) {
       if (buf.length - p < HEADER) return null;
-      const tag = buf.readUInt16LE(p);
-      const len = buf.readUInt32LE(p + 2);
+      const tag = u16(buf, p);
+      const len = u32(buf, p + 2);
       if (p + HEADER + len > buf.length) return null;
       out.push(new TlvNode(tag, buf.subarray(p + HEADER, p + HEADER + len)));
       p += HEADER + len;
@@ -56,25 +57,45 @@ class TlvNode {
     return this.children().find((c) => c.tag === tag);
   }
 
+  _valueLength() {
+    return this._children === null ? this._value.length : this._children.reduce((n, c) => n + HEADER + c._valueLength(), 0);
+  }
+
+  // Writes the record into `out` at `at` and returns the position after it.
+  _writeTo(out, at) {
+    const len = this._valueLength();
+    setU16(out, at, this.tag);
+    setU32(out, at + 2, len);
+    let p = at + HEADER;
+    if (this._children === null) {
+      out.set(this._value, p);
+      return p + len;
+    }
+    for (const c of this._children) p = c._writeTo(out, p);
+    return p;
+  }
+
   get value() {
-    return this._children === null ? this._value : Buffer.concat(this._children.map((c) => c.serialize()));
+    if (this._children === null) return this._value;
+    const out = new Uint8Array(this._valueLength());
+    let p = 0;
+    for (const c of this._children) p = c._writeTo(out, p);
+    return out;
   }
 
   text() {
-    return this.value.toString('utf8');
+    return text(this.value);
   }
 
   setValue(value) {
-    this._value = Buffer.isBuffer(value) ? value : Buffer.from(value, 'utf8');
+    this._value = toBytes(value);
     this._children = null;
   }
 
   serialize() {
-    const value = this.value;
-    const header = Buffer.alloc(HEADER);
-    header.writeUInt16LE(this.tag, 0);
-    header.writeUInt32LE(value.length, 2);
-    return Buffer.concat([header, value]);
+    const out = new Uint8Array(HEADER + this._valueLength());
+    this._writeTo(out, 0);
+    return out;
   }
 
   static parseRoot(buf) {
@@ -83,5 +104,3 @@ class TlvNode {
     return nodes[0];
   }
 }
-
-module.exports = { TlvNode };

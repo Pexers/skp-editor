@@ -1,12 +1,11 @@
-'use strict';
-
 // Independent safety check run on every saved file before it can be downloaded.
 // It re-reads the output from scratch and rejects anything that changed more
 // than the requested edits.
-const { readZip, getEntryData, crc32 } = require('./zip');
-const { TlvNode } = require('./tlv');
+import { readZip, getEntryData, crc32 } from './zip.js';
+import { TlvNode } from './tlv.js';
+import { equal, u16, u32, u16be } from './bytes.js';
 
-class VerifyError extends Error {}
+export class VerifyError extends Error {}
 
 // Edits may only touch, inside a component or group definition
 // (0x1f9/0x1770/0x1771/0x157c), its name (0x157e) and the attribute block of
@@ -31,7 +30,8 @@ function fail(msg) {
   throw new VerifyError(msg);
 }
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const IHDR = new Uint8Array([0x49, 0x48, 0x44, 0x52]);
 
 // A rewritten image must keep the format its name says, in the most widely
 // supported variant: baseline JPEG, or PNG without a palette.
@@ -44,25 +44,25 @@ function imageProblem(name, data) {
       if (marker === 0xff) { p++; continue; }
       // Start-of-frame markers; 0xc4, 0xc8 and 0xcc are other segments.
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return marker <= 0xc1 ? null : 'is not a baseline JPEG';
-      p += 2 + data.readUInt16BE(p + 2);
+      p += 2 + u16be(data, p + 2);
     }
     return 'is not a valid JPEG';
   }
   if (/\.png$/i.test(name)) {
-    if (data.length < 29 || !data.subarray(0, 8).equals(PNG_SIGNATURE) || data.toString('latin1', 12, 16) !== 'IHDR') return 'is no longer a PNG';
+    if (data.length < 29 || !equal(data.subarray(0, 8), PNG_SIGNATURE) || !equal(data.subarray(12, 16), IHDR)) return 'is no longer a PNG';
     return data[25] === 3 ? 'became a palette PNG' : null;
   }
   return 'is not a JPG or PNG and must not change';
 }
 
 // Readers may use either copy of an entry's checksum and sizes, so they must agree.
-const headersAgree = (e) => [[14, 16], [18, 20], [22, 24]].every(([l, c]) => e.local.readUInt32LE(l) === e.central.readUInt32LE(c))
-  && e.local.readUInt16LE(8) === e.central.readUInt16LE(10);
+const headersAgree = (e) => [[14, 16], [18, 20], [22, 24]].every(([l, c]) => u32(e.local, l) === u32(e.central, c))
+  && u16(e.local, 8) === u16(e.central, 10);
 
 function checkZip(before, after, allowedEntries) {
   const a = readZip(before);
   const b = readZip(after);
-  if (!a.prefix.equals(b.prefix)) fail('File header changed.');
+  if (!equal(a.prefix, b.prefix)) fail('File header changed.');
   if (a.entries.length !== b.entries.length) fail('Number of files inside the model changed.');
   a.entries.forEach((ea, i) => {
     const eb = b.entries[i];
@@ -73,11 +73,11 @@ function checkZip(before, after, allowedEntries) {
     } catch (e) {
       fail(`${eb.name} can't be decompressed (${e.message}).`);
     }
-    if (crc32(data) !== eb.central.readUInt32LE(16) || data.length !== eb.central.readUInt32LE(24)) fail(`${eb.name} failed its checksum.`);
-    if (ea.central.readUInt16LE(10) !== eb.central.readUInt16LE(10)) fail(`${ea.name} changed compression method.`);
+    if (crc32(data) !== u32(eb.central, 16) || data.length !== u32(eb.central, 24)) fail(`${eb.name} failed its checksum.`);
+    if (u16(ea.central, 10) !== u16(eb.central, 10)) fail(`${ea.name} changed compression method.`);
     if (headersAgree(ea) && !headersAgree(eb)) fail(`${eb.name} has mismatched headers.`);
-    if (ea.raw.equals(eb.raw)) return;
-    const unchanged = getEntryData(ea).equals(data);
+    if (equal(ea.raw, eb.raw)) return;
+    const unchanged = equal(getEntryData(ea), data);
     // Recompression may change the stored bytes, but the content must stay identical.
     if (!allowedEntries.has(ea.name) && !unchanged) fail(`${ea.name} changed unexpectedly.`);
     if (!unchanged && ea.name !== 'model.dat' && !/\.xml$/i.test(ea.name)) {
@@ -93,9 +93,7 @@ function checkZip(before, after, allowedEntries) {
 function compareTrees(na, nb, path, problems) {
   if (problems.length > 5) return;
   if (na.tag !== nb.tag) return problems.push(`${fmt(path)}: record type changed`);
-  const va = na.value;
-  const vb = nb.value;
-  if (va.equals(vb)) return;
+  if (equal(na.value, nb.value)) return;
   const here = path.concat(na.tag);
   if (na.tag === MATERIAL_TAG) return problems.push(`${fmt(here)}: material record changed`);
   if (isDefinitionName(here) || isDefinitionAttrs(here)) return;
@@ -115,13 +113,13 @@ function fmt(path) {
 }
 
 /**
- * @param before  Buffer of the file before the edits
- * @param after   Buffer about to be offered for download
+ * @param before  Uint8Array of the file before the edits
+ * @param after   Uint8Array about to be offered for download
  * @param expected { allowedEntries:Set<string>, materials:Map<id,{name}>, components:Map<id,{name,authors}> }
  *                 Authors are only checked where `authors` is given.
- * @param SkpFile SkpFile class (injected to avoid a circular require)
+ * @param SkpFile SkpFile class (injected to avoid a circular import)
  */
-async function verifySave(before, after, expected, SkpFile) {
+export async function verifySave(before, after, expected, SkpFile) {
   const { a, b } = checkZip(before, after, expected.allowedEntries);
 
   const mdA = TlvNode.parseRoot(getEntryData(a.entries.find((e) => e.name === 'model.dat')));
@@ -132,7 +130,7 @@ async function verifySave(before, after, expected, SkpFile) {
 
   let reopened;
   try {
-    reopened = await new SkpFile(after).overview({ previews: false });
+    reopened = new SkpFile(after).overview({ previews: false });
   } catch (e) {
     fail(`Saved file can't be reopened (${e.message}).`);
   }
@@ -147,5 +145,3 @@ async function verifySave(before, after, expected, SkpFile) {
     }
   }
 }
-
-module.exports = { verifySave, VerifyError };

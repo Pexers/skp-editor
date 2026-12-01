@@ -2,3 +2,4 @@ node_modules
 *.skp
 .git
 fixtures
+public/vendor

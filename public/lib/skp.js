@@ -1,9 +1,8 @@
-'use strict';
-
-const sharp = require('sharp');
-const { readZip, writeZip, getEntryData, setEntryData, recompressEntry } = require('./zip');
-const { TlvNode } = require('./tlv');
-const { verifySave, VerifyError } = require('./verify');
+import { readZip, writeZip, getEntryData, setEntryData, recompressEntry } from './zip.js';
+import { TlvNode } from './tlv.js';
+import { verifySave, VerifyError } from './verify.js';
+import { utf8, text, hex, u32, u32Bytes } from './bytes.js';
+import { imageInfo, decode, encode, solid, average, tint, fitInside, cover } from './images.js';
 
 // Record tags in model.dat, found by inspecting .skp files.
 const TAG = {
@@ -51,15 +50,14 @@ const AUTHOR_DICT = 'GSU_ContributorsInfo';
 const AUTHOR_KEY = 'NicknamesKey';
 const KINDS = { 0: 'component', 1: 'group', 2: 'image' };
 const THUMBNAIL_SIZE = 256;
-const PREVIEW_SIZE = 160;
 const MAX_NAME_LENGTH = 255;
 const SOLID_TEXTURE_SIZE = 8;
 // Only these texture formats are rewritten; anything else (BMP, TGA, TIFF…) is left untouched.
 const EDITABLE_IMAGE = /\.(jpe?g|png)$/i;
 
-class EditError extends Error {}
+export class EditError extends Error {}
 // Raised when an edited file fails verification; the edits are discarded.
-class SaveError extends Error {}
+export class SaveError extends Error {}
 
 // ---------- XML helpers ----------
 
@@ -89,33 +87,21 @@ function setAttr(xml, tag, attr, value) {
 
 // ---------- image helpers ----------
 
-async function averageColor(image) {
-  const { channels } = await sharp(image).stats();
-  return channels.slice(0, 3).map((c) => Math.round(c.mean));
-}
-
-// Approximates how the desktop app draws a tinted texture: the texture's
-// shading in the material colour, at that colour's brightness.
-async function tintLike(image, [r, g, b]) {
-  const lum = ([r, g, b]) => 0.299 * r + 0.587 * g + 0.114 * b;
-  const tinted = await sharp(image).removeAlpha().tint({ r, g, b }).toBuffer();
-  return sharp(tinted).linear(lum([r, g, b]) / Math.max(1, lum(await averageColor(tinted))), 0);
-}
-
 // material.xml stores the average colour as 0xAABBGGRR.
 const packColor = ([r, g, b]) => String((((255 << 24) | (b << 16) | (g << 8) | r) >>> 0));
 
 // Encodes in the same format as the existing entry, so file names and references never change.
-// JPEGs are baseline (not progressive) for maximum compatibility. The
-// `mozjpeg` preset is not used because it forces progressive output; its
-// size-saving options are set one by one instead.
-function encodeLike(entryName, pipeline, { quality = 92 } = {}) {
+function encodeLike(entryName, image, options) {
   if (!EDITABLE_IMAGE.test(entryName)) throw new EditError(`${entryName.split('/').pop()} is not a JPG or PNG, so it can't be changed.`);
-  return /\.png$/i.test(entryName)
-    ? pipeline.png({ compressionLevel: 9, adaptiveFiltering: true, palette: false }).toBuffer()
-    : pipeline.flatten({ background: '#ffffff' }).jpeg({
-      quality, progressive: false, optimiseCoding: true, trellisQuantisation: true, overshootDeringing: true, quantisationTable: 3,
-    }).toBuffer();
+  return encode(/\.png$/i.test(entryName) ? 'png' : 'jpeg', image, options);
+}
+
+async function decodeTexture(m, data) {
+  try {
+    return await decode(data);
+  } catch (err) {
+    throw new EditError(`The texture of "${m.name}" can't be read (${err.message}).`);
+  }
 }
 
 // ---------- model.dat helpers ----------
@@ -128,12 +114,6 @@ function childPath(node, tags) {
     cur = kids ? kids.find((c) => c.tag === tag) : undefined;
   }
   return cur;
-}
-
-function u32(n) {
-  const b = Buffer.alloc(4);
-  b.writeUInt32LE(n, 0);
-  return b;
 }
 
 function decodeVariant(node) {
@@ -188,10 +168,10 @@ function setAuthors(entity, authors) {
   if (!dict) {
     if (!authors.length) return false;
     dict = TlvNode.container(TAG.DICT, [
-      TlvNode.leaf(TAG.DICT_ENTITY, Buffer.alloc(0)),
+      TlvNode.leaf(TAG.DICT_ENTITY, new Uint8Array(0)),
       TlvNode.leaf(TAG.DICT_NAME, AUTHOR_DICT),
       TlvNode.container(TAG.DICT_ENTRIES, []),
-      TlvNode.leaf(TAG.DICT_FLAG, u32(1)),
+      TlvNode.leaf(TAG.DICT_FLAG, u32Bytes(1)),
     ]);
     attributeList(entity, true).children().push(dict);
   }
@@ -239,7 +219,7 @@ function ensureUnique(names, what) {
 
 // ---------- SKP file ----------
 
-class SkpFile {
+export class SkpFile {
   constructor(buf) {
     try {
       this.zip = readZip(buf);
@@ -259,7 +239,7 @@ class SkpFile {
     }
   }
 
-  _data(name) {
+  entryData(name) {
     const e = this.entries.get(name);
     return e ? getEntryData(e) : null;
   }
@@ -295,7 +275,7 @@ class SkpFile {
     for (const e of this.zip.entries) {
       const m = e.name.match(/^materials\/([^/]+)\/material\.xml$/);
       if (!m) continue;
-      const xml = getEntryData(e).toString('utf8');
+      const xml = text(getEntryData(e));
       const name = getAttr(findTag(xml, 'mat:material'), 'name');
       if (name === undefined) continue;
       const folder = m[1];
@@ -330,7 +310,7 @@ class SkpFile {
         const bytes = def.value.length;
         const nameNode = def.child(TAG.DEF_NAME);
         const kindNode = def.child(TAG.DEF_KIND);
-        const kind = kindNode && kindNode.value.length >= 4 ? kindNode.value.readUInt32LE(0) : 0;
+        const kind = kindNode && kindNode.value.length >= 4 ? u32(kindNode.value, 0) : 0;
         let thumbnailEntry = null;
         try {
           const path = childPath(def, TAG.DEF_THUMBNAIL)?.text();
@@ -339,7 +319,7 @@ class SkpFile {
           // No thumbnail.
         }
         return {
-          id: def.child(TAG.DEF_GUID)?.value.toString('hex') || nameNode.text(),
+          id: (def.child(TAG.DEF_GUID) && hex(def.child(TAG.DEF_GUID).value)) || nameNode.text(),
           nameNode,
           entity: childPath(def, TAG.DEF_ENTITY),
           kind: KINDS[kind] || 'other',
@@ -359,9 +339,13 @@ class SkpFile {
       ...list(contents, TAG.INSTANCES),
       ...list(contents, TAG.GROUPS).filter((g) => g.tag === TAG.GROUP).map((g) => g.tryChildren()?.find((n) => n.tag === TAG.INSTANCE)),
     ].filter(Boolean);
+    const idOf = (node, tag) => {
+      const found = node?.tryChildren()?.find((n) => n.tag === tag);
+      return found && hex(found.value);
+    };
     const byEntityId = new Map();
     for (const c of this.components) {
-      const id = c.entity?.tryChildren()?.find((n) => n.tag === TAG.ENTITY_ID)?.value.toString('hex');
+      const id = idOf(c.entity, TAG.ENTITY_ID);
       if (id) byEntityId.set(id, c);
       c.topLevel = 0;
       c.parents = new Set();
@@ -369,7 +353,7 @@ class SkpFile {
     const place = (contents, parent) => {
       for (const inst of instancesIn(contents)) {
         if (inst.tag !== TAG.INSTANCE) continue;
-        const target = byEntityId.get(inst.tryChildren()?.find((n) => n.tag === TAG.INSTANCE_DEF)?.value.toString('hex'));
+        const target = byEntityId.get(idOf(inst, TAG.INSTANCE_DEF));
         if (!target) continue;
         if (parent) target.parents.add(parent.id);
         else target.topLevel++;
@@ -432,40 +416,32 @@ class SkpFile {
     return parts;
   }
 
-  // Pass { previews: false } for a fast listing without image data.
-  async overview({ previews = true } = {}) {
-    const materials = await Promise.all(this.materials.map(async (m) => {
+  // Pass { previews: false } for a fast listing without image details. With
+  // previews, items name the entry holding their preview image.
+  overview({ previews = true } = {}) {
+    const materials = this.materials.map((m) => {
       const info = this._describeMaterial(m);
-      const source = previews && m.imageEntry ? this._data(m.imageEntry) : null;
-      if (source) {
-        try {
-          const meta = await sharp(source).metadata();
-          info.pixels = [meta.width, meta.height];
-          info.solid = meta.width <= SOLID_TEXTURE_SIZE && meta.height <= SOLID_TEXTURE_SIZE;
-          info.rotated = meta.orientation > 1;
-          // For recoloured textures, show the file's own thumbnail: it is what the desktop app shows.
-          const shown = info.colorized && m.thumbnailEntry ? this._data(m.thumbnailEntry) : source;
-          info.preview = `data:image/jpeg;base64,${(await sharp(shown).resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: 'cover' }).jpeg({ quality: 80 }).toBuffer()).toString('base64')}`;
-        } catch {
-          info.preview = null;
-        }
+      const meta = previews && m.imageEntry ? imageInfo(this.entryData(m.imageEntry)) : null;
+      if (meta) {
+        info.pixels = [meta.width, meta.height];
+        info.solid = meta.width <= SOLID_TEXTURE_SIZE && meta.height <= SOLID_TEXTURE_SIZE;
+        info.rotated = meta.orientation > 1;
       }
+      // For recoloured textures, show the file's own thumbnail: it is what the desktop app shows.
+      if (previews && m.imageEntry) info.previewEntry = info.colorized && m.thumbnailEntry ? m.thumbnailEntry : m.imageEntry;
       return info;
-    }));
-    const components = this.components.map((c) => {
-      const thumb = previews && c.thumbnailEntry ? this._data(c.thumbnailEntry) : null;
-      return {
-        id: c.id,
-        name: c.nameNode.text(),
-        kind: c.kind,
-        bytes: c.bytes,
-        topLevel: c.topLevel,
-        parents: [...c.parents],
-        authors: getAuthors(c.entity),
-        editableAuthors: Boolean(c.entity),
-        thumbnail: thumb ? `data:image/jpeg;base64,${thumb.toString('base64')}` : null,
-      };
     });
+    const components = this.components.map((c) => ({
+      id: c.id,
+      name: c.nameNode.text(),
+      kind: c.kind,
+      bytes: c.bytes,
+      topLevel: c.topLevel,
+      parents: [...c.parents],
+      authors: getAuthors(c.entity),
+      editableAuthors: Boolean(c.entity),
+      thumbnailEntry: previews ? c.thumbnailEntry : null,
+    }));
     return { materials, components, sizes: this.sizeBreakdown() };
   }
 
@@ -492,22 +468,21 @@ class SkpFile {
 
   _setXml(m, xml) {
     m.xml = xml;
-    this._setData(m.xmlEntry, Buffer.from(xml, 'utf8'));
+    this._setData(m.xmlEntry, utf8(xml));
   }
 
   async _writeThumbnail(m) {
     if (!m.thumbnailEntry) return;
-    let thumb;
     const info = this._describeMaterial(m);
-    if (info.colorized && getAttr(findTag(m.xml, 'mat:material'), 'colorizeType') === '1') {
-      thumb = (await tintLike(this._data(m.imageEntry), info.color.map((c) => c ?? 128))).resize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, { fit: 'cover' });
-    } else if (m.imageEntry) {
-      thumb = sharp(this._data(m.imageEntry)).resize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, { fit: 'cover' });
+    const color = info.color.map((c) => c ?? 128);
+    let thumb;
+    if (m.imageEntry) {
+      thumb = cover(await decodeTexture(m, this.entryData(m.imageEntry)), THUMBNAIL_SIZE);
+      if (info.colorized && getAttr(findTag(m.xml, 'mat:material'), 'colorizeType') === '1') thumb = tint(thumb, color);
     } else {
-      const [r, g, b] = info.color.map((c) => c ?? 128);
-      thumb = sharp({ create: { width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE, channels: 3, background: { r, g, b } } });
+      thumb = solid(THUMBNAIL_SIZE, THUMBNAIL_SIZE, color);
     }
-    this._setData(m.thumbnailEntry, await thumb.jpeg({ quality: 85 }).toBuffer());
+    this._setData(m.thumbnailEntry, await encode('jpeg', thumb, { quality: 85 }));
   }
 
   renameComponent(id, name) {
@@ -572,10 +547,10 @@ class SkpFile {
   async optimizeMaterialImage(id, { maxSize, quality }) {
     const m = this._material(id);
     if (!m.imageEntry || !EDITABLE_IMAGE.test(m.imageEntry)) return;
-    const source = this._data(m.imageEntry);
+    const source = this.entryData(m.imageEntry);
     // Re-encoding drops the EXIF rotation tag, which could turn the texture, so rotated images are skipped.
-    if ((await sharp(source).metadata()).orientation > 1) return;
-    const out = await encodeLike(m.imageEntry, sharp(source).resize(maxSize, maxSize, { fit: 'inside', withoutEnlargement: true }), { quality });
+    if ((imageInfo(source)?.orientation ?? 1) > 1) return;
+    const out = await encodeLike(m.imageEntry, fitInside(await decodeTexture(m, source), maxSize), { quality });
     if (out.length < source.length) this._setData(m.imageEntry, out);
   }
 
@@ -584,20 +559,19 @@ class SkpFile {
   // format), so the material looks like a plain colour and the space is freed.
   async removeMaterialTexture(id) {
     const m = this._material(id);
-    const [r, g, b] = await averageColor(this._data(m.imageEntry));
-    const solid = sharp({ create: { width: SOLID_TEXTURE_SIZE, height: SOLID_TEXTURE_SIZE, channels: 3, background: { r, g, b } } });
-    this._setData(m.imageEntry, await encodeLike(m.imageEntry, solid, { quality: 95 }));
-    this._setXml(m, setAttr(m.xml, 'mat:texture', 'avgColor', packColor([r, g, b])));
+    const color = average(await decodeTexture(m, this.entryData(m.imageEntry)));
+    this._setData(m.imageEntry, await encodeLike(m.imageEntry, solid(SOLID_TEXTURE_SIZE, SOLID_TEXTURE_SIZE, color), { quality: 95 }));
+    this._setXml(m, setAttr(m.xml, 'mat:texture', 'avgColor', packColor(color)));
     await this._writeThumbnail(m);
   }
 
   materialImage(id) {
     const m = this._material(id);
     if (!m.imageEntry) throw new EditError(`Material "${m.name}" has no image.`);
-    return { fileName: m.imageEntry.split('/').pop(), data: this._data(m.imageEntry) };
+    return { fileName: m.imageEntry.split('/').pop(), data: this.entryData(m.imageEntry) };
   }
 
-  toBuffer() {
+  toBytes() {
     if (this.modelDirty) {
       this._setData('model.dat', this.root.serialize());
       this.modelDirty = false;
@@ -609,14 +583,14 @@ class SkpFile {
     return writeZip(this.zip);
   }
 
-  // The only save path the server uses: edits run on a private copy, and the
+  // The only save path the app uses: edits run on a private copy, and the
   // result must pass verifySave before it's returned. Any failure throws and
   // leaves the caller's current file untouched.
   static async saveSafely(before, edits = {}) {
     const copy = new SkpFile(before);
-    const current = await copy.overview({ previews: false });
+    const current = copy.overview({ previews: false });
     await copy.applyEdits(edits);
-    const after = copy.toBuffer();
+    const after = copy.toBytes();
 
     const allowedEntries = new Set(['model.dat']);
     const touched = new Set(Object.keys(edits.materials || {}));
@@ -647,5 +621,3 @@ class SkpFile {
     return { file: new SkpFile(after), buffer: after };
   }
 }
-
-module.exports = { SkpFile, EditError, SaveError };
