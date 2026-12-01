@@ -5,6 +5,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 const state = {
   loaded: false,
+  undownloaded: false, // saved since the last download, so leaving would lose the edited copy
   data: null,      // { materials, components, sizes } as last saved
   original: null,  // { materials, components }: Map id -> name as imported, to show previous names
   edits: emptyEdits(),
@@ -115,6 +116,10 @@ function downloadBlob({ fileName, blob }) {
 async function download(type, args) {
   try {
     downloadBlob(await call(type, args));
+    if (type === 'download') {
+      state.undownloaded = false;
+      showStartOverHint();
+    }
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -171,6 +176,7 @@ const changeCount = () => tabChangeCount('materials') + tabChangeCount('componen
 
 function updateChangeCount() {
   const n = changeCount();
+  if (n) hideStartOverHint();
   const badge = $('#change-count');
   badge.hidden = n === 0;
   badge.textContent = `${n} unsaved change${n === 1 ? '' : 's'}`;
@@ -218,13 +224,47 @@ function nameByColour(m) {
 
 // ---------- import ----------
 
+// Asks before anything the user hasn't downloaded yet is thrown away.
+async function confirmDiscard() {
+  const n = changeCount();
+  if (!n && !state.undownloaded) return true;
+  const lost = [];
+  if (n) lost.push(`${n} unsaved change${n === 1 ? '' : 's'}`);
+  if (state.undownloaded) lost.push('the saved copy you haven\'t downloaded yet');
+  return openDialog({ title: 'Discard your work?', body: el('p', {}, `This discards ${lost.join(' and ')}.`), okText: 'Discard and start over', danger: true });
+}
+
+function showStartOverHint() {
+  $('#start-over-hint').hidden = false;
+  $('#brand').classList.add('attention');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function hideStartOverHint() {
+  $('#start-over-hint').hidden = true;
+  $('#brand').classList.remove('attention');
+}
+
+async function startOver() {
+  hideStartOverHint();
+  if (!state.loaded || state.busy || !(await confirmDiscard())) return;
+  call('close').catch(() => {});
+  withUrls({ materials: [], components: [] });
+  Object.assign(state, { loaded: false, undownloaded: false, data: null, original: null, edits: emptyEdits() });
+  $('#materials').replaceChildren();
+  $('#components').replaceChildren();
+  $('#search').value = '';
+  $('#editor').hidden = true;
+  $('#file-info').hidden = true;
+  $('#import').hidden = false;
+  $('#brand').removeAttribute('title');
+  updateChangeCount();
+  window.scrollTo(0, 0);
+}
+
 async function importFile(file) {
-  if (!file) return;
+  if (!file || state.loaded) return;
   if (!/\.skp$/i.test(file.name)) return toast('Please choose a .skp file.', 'error');
-  if (changeCount()) {
-    const ok = await openDialog({ title: 'Discard unsaved changes?', body: el('p', {}, 'Importing a new file will discard your unsaved changes.'), okText: 'Discard and import', danger: true });
-    if (!ok) return;
-  }
   document.body.classList.add('busy');
   toast(`Reading ${file.name}…`);
   try {
@@ -232,10 +272,11 @@ async function importFile(file) {
     const data = withUrls(await call('open', { data: bytes, name: file.name }, [bytes]));
     const names = (list) => new Map(list.map((x) => [x.id, x.name]));
     const original = { materials: names(data.materials), components: names(data.components) };
-    Object.assign(state, { loaded: true, data, original, edits: emptyEdits() });
+    Object.assign(state, { loaded: true, undownloaded: false, data, original, edits: emptyEdits() });
     $('#import').hidden = true;
     $('#editor').hidden = false;
     $('#file-info').hidden = false;
+    $('#brand').title = 'Start over with another file';
     $('#file-name').textContent = data.name;
     $('#download-btn').hidden = true;
     render();
@@ -897,7 +938,7 @@ async function save() {
   updateChangeCount();
   try {
     const data = withUrls(await call('save', { edits: state.edits }));
-    Object.assign(state, { data, edits: emptyEdits() });
+    Object.assign(state, { data, edits: emptyEdits(), undownloaded: true });
     $('#download-btn').hidden = false;
     const diff = data.size - data.previousSize;
     const pct = data.previousSize ? Math.round((Math.abs(diff) / data.previousSize) * 100) : 0;
@@ -930,11 +971,22 @@ function switchTab(tab) {
 
 const drop = $('#drop-zone');
 $('#file-input').addEventListener('change', (e) => importFile(e.target.files[0]));
-// Files can be dropped anywhere, also while editing, so a downloaded copy can be re-imported.
+// Files can be dropped anywhere on the start page. While editing, drops are
+// still caught so the browser doesn't open the file and leave the editor.
 const hasFiles = (e) => Array.from(e.dataTransfer ? e.dataTransfer.types : []).includes('Files');
-window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.add('over'); });
+window.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (state.loaded) e.dataTransfer.dropEffect = 'none';
+  else drop.classList.add('over');
+});
 window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('over'); });
-window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); importFile(e.dataTransfer.files[0]); });
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  drop.classList.remove('over');
+  if (!state.loaded) importFile(e.dataTransfer.files[0]);
+});
 $$('[role=tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 $('#search').addEventListener('input', renderList);
 $('#save-btn').addEventListener('click', save);
@@ -947,6 +999,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeDropdowns();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && state.loaded) { e.preventDefault(); save(); }
 });
-$('#new-btn').addEventListener('click', () => $('#file-input').click());
 $('#download-btn').addEventListener('click', () => download('download'));
-window.addEventListener('beforeunload', (e) => { if (changeCount()) e.preventDefault(); });
+$('#brand').addEventListener('click', startOver);
+$('#start-over-hint .callout-close').addEventListener('click', hideStartOverHint);
+window.addEventListener('beforeunload', (e) => { if (changeCount() || state.undownloaded) e.preventDefault(); });
+
+console.info('%cSKP Editor%c is open source. Curious how it works, or want to help? https://github.com/Pexers/skp-editor',
+  'background:#d0402f;color:#fff;font-weight:800;padding:2px 6px;border-radius:4px', '');

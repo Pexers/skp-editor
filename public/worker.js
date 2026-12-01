@@ -87,6 +87,11 @@ const handlers = {
       blob: new Blob([session.bytes], { type: 'application/octet-stream' }),
     };
   },
+
+  close() {
+    session = null;
+    previewCache = new Map();
+  },
 };
 
 self.addEventListener('message', async ({ data: { id, type, args } }) => {

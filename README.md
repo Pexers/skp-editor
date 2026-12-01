@@ -61,8 +61,8 @@ docker compose up -d --build
 ```
 
 Open <http://localhost:8080>, drop in a `.skp` file, edit, **Save changes**,
-then **Download .skp**. A downloaded copy can be imported again to keep
-editing: use **Import another** or drop it anywhere on the page.
+then **Download .skp**. To edit another file, or a downloaded copy, click
+the logo to start over.
 
 Stop it with `docker compose down`.
 
