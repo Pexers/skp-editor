@@ -8,7 +8,6 @@ const state = {
   data: null,      // { materials, components, sizes } as last saved
   original: null,  // { materials, components }: Map id -> name as imported, to show previous names
   edits: emptyEdits(),
-  images: {},      // material id -> File (with a cached preview URL)
   tab: 'materials',
   busy: false,
 };
@@ -107,7 +106,7 @@ function setEdit(kind, item, field, value) {
 
 function tabChangeCount(kind) {
   if (kind === 'components') return Object.keys(state.edits.components).length;
-  return new Set([...Object.keys(state.edits.materials), ...Object.keys(state.images)]).size + (state.edits.compress ? 1 : 0);
+  return Object.keys(state.edits.materials).length + (state.edits.compress ? 1 : 0);
 }
 
 const changeCount = () => tabChangeCount('materials') + tabChangeCount('components');
@@ -176,7 +175,7 @@ async function importFile(file) {
     const data = await api('/api/files', { method: 'POST', body: form });
     const names = (list) => new Map(list.map((x) => [x.id, x.name]));
     const original = { materials: names(data.materials), components: names(data.components) };
-    Object.assign(state, { id: data.id, data, original, edits: emptyEdits(), images: {} });
+    Object.assign(state, { id: data.id, data, original, edits: emptyEdits() });
     $('#import').hidden = true;
     $('#editor').hidden = false;
     $('#file-info').hidden = false;
@@ -236,7 +235,7 @@ function nameMatches(kind, item) {
 
 // ---------- filters ----------
 
-const isEdited = (kind, item) => Boolean(state.edits[kind][item.id] || (kind === 'materials' && state.images[item.id]));
+const isEdited = (kind, item) => Boolean(state.edits[kind][item.id]);
 const hasAuthors = (kind, item) => pendingAuthors(kind, item).length > 0;
 const baseName = (name) => name.replace(/#\d+$/, '').trim().toLowerCase();
 const LARGE_TEXTURE = 300 * 1024;
@@ -407,7 +406,6 @@ const VIEWS = {
     preview(m, edit) {
       const cube = m.is3d && !edit.to2d;
       if (edit.removeTexture) return { color: m.color, cube };
-      if (state.images[m.id]) return { src: previewUrl(state.images[m.id]), cube };
       return m.preview ? { src: m.preview, cube } : { color: m.color, cube };
     },
     badges(m, edit) {
@@ -424,7 +422,6 @@ const VIEWS = {
     },
     chips(m, edit) {
       const chips = [];
-      if (state.images[m.id]) chips.push({ text: 'New image' });
       if (edit.to2d) chips.push({ text: '3D → 2D' });
       if (edit.optimize) chips.push({ text: `Optimize ≤ ${edit.optimize.maxSize} px` });
       if (edit.removeTexture) chips.push({ text: 'Texture removed', cls: 'danger' });
@@ -434,12 +431,6 @@ const VIEWS = {
       const hasTexture = m.textured && !m.solid && !edit.removeTexture && m.imageEditable;
       const toggle = (field, value) => () => { setEdit('materials', m, field, value); redraw(); };
       return [
-        hasTexture && fileButton('image', 'Replace image', (file) => {
-          if (!/^image\/(png|jpeg)$/.test(file.type)) return toast('Images must be JPG or PNG.', 'error');
-          state.images[m.id] = file;
-          updateChangeCount();
-          redraw();
-        }),
         m.textured && el('a', { class: 'icon-btn', title: 'Download image', href: `/api/files/${state.id}/materials/${encodeURIComponent(m.id)}/image`, download: m.imageName || '' }, icon('download')),
         m.editable && iconButton('palette', `Name by colour (${colorName(m.color)})`, () => { nameByColour(m); redraw(); }),
         hasTexture && iconButton('shrink', edit.optimize ? 'Cancel texture optimization' : `Optimize texture (max ${DEFAULT_OPTIMIZE.maxSize} px)`,
@@ -448,22 +439,19 @@ const VIEWS = {
         m.textured && !m.solid && m.imageEditable && iconButton('trash', edit.removeTexture ? 'Keep texture' : 'Remove texture (keep its average colour)', () => {
           const removing = !edit.removeTexture;
           setEdit('materials', m, 'removeTexture', removing);
-          if (removing) {
-            delete state.images[m.id];
-            setEdit('materials', m, 'optimize', null);
-          }
+          if (removing) setEdit('materials', m, 'optimize', null);
           redraw();
         }, { active: Boolean(edit.removeTexture), danger: true }),
       ];
     },
     reset(m) {
       delete state.edits.materials[m.id];
-      delete state.images[m.id];
     },
   },
   components: {
-    // The hidden definition behind a placed picture isn't a component, so it's never listed.
-    list: () => state.data.components.filter((c) => c.kind !== 'image'),
+    // Only components and groups are listed: the hidden definition behind a
+    // placed picture (and any kind this editor doesn't know) is not one.
+    list: () => state.data.components.filter((c) => c.kind === 'component' || c.kind === 'group'),
     countNoun: 'components & groups',
     // Rows of the Filter menu (see filterPasses).
     filters: [
@@ -526,25 +514,12 @@ function iconButton(name, title, onclick, { active = false, danger = false } = {
   return el('button', { type: 'button', class: `icon-btn${active ? ' active' : ''}${danger ? ' danger' : ''}`, title, 'aria-label': title, onclick }, icon(name));
 }
 
-function fileButton(name, title, onFile) {
-  const input = el('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true });
-  input.addEventListener('change', () => input.files[0] && onFile(input.files[0]));
-  return el('label', { class: 'icon-btn', title }, icon(name), input);
-}
-
 const badge = ({ text, cls = '', title }) => el('span', { class: `badge ${cls}`, title }, text);
 
 function cube({ src, color }) {
   const fill = src ? `background-image: url("${src}")` : `background-color: ${colorCss(color)}`;
   return el('div', { class: 'cube', 'aria-hidden': 'true' },
     ...['front', 'right', 'top'].map((side) => el('div', { class: `face ${side}`, style: fill })));
-}
-
-// One object URL per picked file, reused across redraws instead of leaking a new one each time.
-const previewUrls = new WeakMap();
-function previewUrl(file) {
-  if (!previewUrls.has(file)) previewUrls.set(file, URL.createObjectURL(file));
-  return previewUrls.get(file);
 }
 
 function renderCards(kind) {
@@ -793,7 +768,6 @@ async function actionRemoveAllTextures() {
   });
   if (!ok) return;
   list.forEach((m) => {
-    delete state.images[m.id];
     setEdit('materials', m, 'optimize', null);
     setEdit('materials', m, 'removeTexture', true);
   });
@@ -811,7 +785,6 @@ async function actionUndoAll() {
   else {
     state.edits.materials = {};
     state.edits.compress = false;
-    state.images = {};
   }
   render();
 }
@@ -861,16 +834,15 @@ async function save() {
   if (state.busy || !changeCount()) return;
   const problem = validate();
   if (problem) return toast(problem, 'error');
-  const form = new FormData();
-  form.append('edits', JSON.stringify(state.edits));
-  for (const [id, file] of Object.entries(state.images)) form.append(`image:${id}`, file);
   state.busy = true;
   document.body.classList.add('busy');
   $('#save-btn span').textContent = 'Saving & verifying…';
   updateChangeCount();
   try {
-    const data = await api(`/api/files/${state.id}/save`, { method: 'POST', body: form });
-    Object.assign(state, { data, edits: emptyEdits(), images: {} });
+    const data = await api(`/api/files/${state.id}/save`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state.edits),
+    });
+    Object.assign(state, { data, edits: emptyEdits() });
     const link = $('#download-btn');
     link.href = `/api/files/${state.id}/download`;
     link.hidden = false;

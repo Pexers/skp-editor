@@ -6,7 +6,7 @@ before it can be downloaded.
 
 ## Features
 
-- **Materials:** rename, replace or download the texture, remove a
+- **Materials:** rename, download the texture, remove a
   texture (keeps its average colour), convert 3D materials to 2D, name by colour.
   3D materials are previewed as a cube and 2D materials as a flat swatch.
   Colourised materials (textures recoloured with the material colour) show the

@@ -74,8 +74,10 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 - Every save must go through `SkpFile.saveSafely` (`lib/skp.js`). It edits a
   private copy and runs `verifySave` (`lib/verify.js`) before anything is
   returned. Do not add another save path.
-- `verifySave` allows changes only to component names, component author
-  attribute dictionaries, and the material files being edited. Other entries
+- `verifySave` allows changes only to component and group definition names,
+  the attribute block of a definition's own entity (where authors live), and
+  the material files being edited. Attributes on placed copies are protected.
+  Other entries
   may be recompressed, but their uncompressed content must stay
   byte-identical. If you add a new kind of edit, widen the verifier for
   exactly that field and nothing else.
@@ -93,7 +95,7 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 
 - `lib/zip.js`: ZIP reader and writer that keeps unedited entries byte-for-byte.
 - `lib/tlv.js`: lazy parser for the `model.dat` record tree (2-byte tag, 4-byte length).
-- `lib/skp.js`: materials, components, authors, image replacement, 3D→2D, `saveSafely`.
+- `lib/skp.js`: materials, components, authors, texture optimization and removal, 3D→2D, `saveSafely`.
 - `lib/verify.js`: independent check of every saved file.
 - `server.js`: Express API (import, save, download); sessions are kept in memory only.
 - `public/`: static UI with no build step (`app.js`, `colors.js` palette for colour naming).

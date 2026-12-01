@@ -2,7 +2,7 @@
   "name": "skp-editor",
   "version": "1.0.0",
   "private": true,
-  "description": "Web UI to edit material names, images and authors, and component names and authors, in .skp files.",
+  "description": "Web UI to rename materials, components and groups, set component authors and reduce the size of .skp files.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

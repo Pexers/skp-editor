@@ -53,20 +53,9 @@ app.post('/api/files', upload.single('file'), wrap(async (req, res) => {
 // Each save starts from the last verified buffer. The session is only updated
 // after SkpFile.saveSafely has verified the new file, so a failure at any step
 // keeps the previous good version.
-app.post('/api/files/:id/save', upload.any(), wrap(async (req, res) => {
+app.post('/api/files/:id/save', express.json({ limit: '5mb' }), wrap(async (req, res) => {
   const session = touch(req.params.id);
-  let edits;
-  try {
-    edits = JSON.parse(req.body.edits || '{}');
-  } catch {
-    throw new EditError('Edits were not valid JSON.');
-  }
-  const images = {};
-  for (const f of req.files || []) {
-    const m = f.fieldname.match(/^image:(.+)$/);
-    if (m) images[m[1]] = f.buffer;
-  }
-  const { file, buffer } = await SkpFile.saveSafely(session.buffer, edits, images);
+  const { file, buffer } = await SkpFile.saveSafely(session.buffer, req.body || {});
   const previousSize = session.buffer.length;
   session.file = file;
   session.buffer = buffer;
@@ -89,6 +78,8 @@ app.use((err, _req, res, _next) => {
     console.error(err.message);
     return res.status(422).json({ error: err.message });
   }
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Edits were not valid JSON.' });
+  if (err.type === 'entity.too.large') return res.status(400).json({ error: 'Too many edits at once.' });
   if (err instanceof multer.MulterError) {
     const msg = err.code === 'LIMIT_FILE_SIZE' ? `File is larger than ${MAX_FILE_MB} MB.` : err.message;
     return res.status(400).json({ error: msg });
