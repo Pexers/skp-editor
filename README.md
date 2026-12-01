@@ -14,7 +14,12 @@ before it can be downloaded.
   authors, and tag colours (e.g. `Layer_Layer0`) are not listed, as in the
   desktop application.
 - **Components and groups:** rename, set authors, spot duplicates. A renamed
-  item shows its previous name, with a link to restore it.
+  item shows its previous name, with a link to restore it. Each card says
+  which components or groups it's placed inside. **Inner** marks items placed
+  inside a component and **Grouped** items placed inside a group; the desktop
+  application shows them inside their parent in the Outliner. The
+  **Placement** filter shows items at the top level, inside a component, or
+  inside a group.
 - **Filter**, **Sort** (by size, largest first, by default; or by name) and
   **Actions** menus for each tab, including find & replace and bulk author
   edits for components.

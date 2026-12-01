@@ -362,6 +362,10 @@ function emptyNote() {
 
 // ---------- cards ----------
 
+// Where a component is placed: inside components ("inner") or groups ("grouped"), per its card's "Inside …" line.
+const componentById = (id) => state.data.components.find((c) => c.id === id);
+const insideKind = (c, kind) => c.parents.some((id) => componentById(id)?.kind === kind);
+
 // Materials and components share one card layout. Each view describes only
 // what differs: preview, badges, details line, extra edit chips and actions.
 const VIEWS = {
@@ -477,6 +481,14 @@ const VIEWS = {
         id: 'names', label: 'Names',
         options: [['dupes', 'Duplicates (e.g. "Door#1")', (c, ctx) => ctx.counts.get(baseName(pendingName('components', c))) > 1]],
       },
+      {
+        id: 'placement', label: 'Placement',
+        options: [
+          ['top', 'Top level', (c) => c.topLevel > 0],
+          ['in-component', 'Inside a component', (c) => insideKind(c, 'component')],
+          ['in-group', 'Inside a group', (c) => insideKind(c, 'group')],
+        ],
+      },
       authorsGroup('components'),
       statusGroup('components'),
     ],
@@ -495,9 +507,11 @@ const VIEWS = {
     preview: (c) => (c.thumbnail ? { src: c.thumbnail } : {}),
     badges: (c) => [
       c.kind === 'group' && { text: 'Group', cls: 'dark' },
+      !c.topLevel && insideKind(c, 'component') && { text: 'Inner', title: 'Placed inside another component. In the desktop application it appears inside that component in the Outliner, not in the model\'s top level.' },
+      !c.topLevel && insideKind(c, 'group') && { text: 'Grouped', title: 'Placed inside a group. In the desktop application it appears inside that group in the Outliner, not in the model\'s top level.' },
       { text: formatBytes(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Components inside it only add a small reference; their geometry is counted once, on their own card.` },
     ].filter(Boolean),
-    details: () => '',
+    details: (c) => (c.parents.length ? `Inside ${c.parents.map((id) => pendingName('components', componentById(id))).join(', ')}${c.topLevel ? ' and at the top level' : ''}` : ''),
     chips: () => [],
     actions: () => [],
     reset(c) {
