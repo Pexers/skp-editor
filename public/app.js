@@ -6,6 +6,7 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const state = {
   id: null,
   data: null,      // { materials, components, sizes } as last saved
+  original: null,  // { materials, components }: Map id -> name as imported, to show previous names
   edits: emptyEdits(),
   images: {},      // material id -> File (with a cached preview URL)
   tab: 'materials',
@@ -173,7 +174,9 @@ async function importFile(file) {
   toast(`Reading ${file.name}…`);
   try {
     const data = await api('/api/files', { method: 'POST', body: form });
-    Object.assign(state, { id: data.id, data, edits: emptyEdits(), images: {} });
+    const names = (list) => new Map(list.map((x) => [x.id, x.name]));
+    const original = { materials: names(data.materials), components: names(data.components) };
+    Object.assign(state, { id: data.id, data, original, edits: emptyEdits(), images: {} });
     $('#import').hidden = true;
     $('#editor').hidden = false;
     $('#file-info').hidden = false;
@@ -326,7 +329,7 @@ const SORTS = [
   ['size-desc', 'Size (largest first)', (kind) => (a, b) => VIEWS[kind].size(b) - VIEWS[kind].size(a) || byName(kind)(a, b)],
   ['size-asc', 'Size (smallest first)', (kind) => (a, b) => VIEWS[kind].size(a) - VIEWS[kind].size(b) || byName(kind)(a, b)],
 ];
-const sortState = { materials: 'file', components: 'file' };
+const sortState = { materials: 'size-desc', components: 'size-desc' };
 
 function sortItems(kind, items) {
   const compare = SORTS.find(([id]) => id === sortState[kind])[2];
@@ -373,14 +376,12 @@ const VIEWS = {
           ['image', 'Image', (m) => m.textured && !m.solid],
           ['colour', 'Plain colour', (m) => !m.textured || m.solid],
           ['3d', '3D', (m) => m.is3d],
-          ['tag', 'Tag colour', (m) => m.owner === 'tag'],
         ],
       },
       {
         id: 'size', label: 'Texture size',
         options: [['large', `Large (> ${formatBytes(LARGE_TEXTURE)})`, (m) => m.imageBytes > LARGE_TEXTURE], ['small', 'Small', (m) => m.textured && m.imageBytes <= LARGE_TEXTURE]],
       },
-      authorsGroup('materials'),
       statusGroup('materials'),
     ],
     // Items of the Actions menu; null draws a separator.
@@ -390,24 +391,25 @@ const VIEWS = {
       ['shrink', 'Reduce file size…', actionReduceSize],
       ['replace', 'Find & replace in names…', actionFindReplace],
       null,
-      ['user', 'Set authors for all…', () => actionAuthors('set')],
-      ['user-x', 'Clear all authors…', () => actionAuthors('clear'), 'danger'],
       ['trash', 'Remove all textures…', actionRemoveAllTextures, 'danger'],
       null,
       ['undo', 'Undo unsaved changes here', actionUndoAll],
     ],
     canRename: (m) => m.editable,
-    canEditAuthors: (m) => m.editable,
+    // Materials have no authors in .skp files; only components and groups do.
+    canEditAuthors: null,
     size: (m) => m.imageBytes,
+    // 3D materials are drawn as a cube, like in the desktop application, until they're made 2D.
     preview(m, edit) {
-      if (edit.removeTexture) return { color: m.color };
-      if (state.images[m.id]) return { src: previewUrl(state.images[m.id]) };
-      return m.preview ? { src: m.preview } : { color: m.color };
+      const cube = m.is3d && !edit.to2d;
+      if (edit.removeTexture) return { color: m.color, cube };
+      if (state.images[m.id]) return { src: previewUrl(state.images[m.id]), cube };
+      return m.preview ? { src: m.preview, cube } : { color: m.color, cube };
     },
     badges(m, edit) {
       const badges = [];
       if (m.is3d && !edit.to2d) badges.push({ text: '3D', cls: 'dark' });
-      if (m.owner === 'tag') badges.push({ text: 'Tag colour' });
+      if (m.colorized) badges.push({ text: 'Colourised', title: 'This material recolours its texture with its own colour, so the model looks different from the image itself. The preview shows the recoloured swatch stored in the file; Download image gives the original image.' });
       if (m.textured && !m.solid) badges.push({ text: formatBytes(m.imageBytes), cls: m.imageBytes > LARGE_TEXTURE ? 'warn' : '' });
       return badges;
     },
@@ -425,7 +427,7 @@ const VIEWS = {
       return chips;
     },
     actions(m, edit, redraw) {
-      const hasTexture = m.textured && !m.solid && !edit.removeTexture;
+      const hasTexture = m.textured && !m.solid && !edit.removeTexture && m.imageEditable;
       const toggle = (field, value) => () => { setEdit('materials', m, field, value); redraw(); };
       return [
         hasTexture && fileButton('image', 'Replace image', (file) => {
@@ -439,7 +441,7 @@ const VIEWS = {
         hasTexture && iconButton('shrink', edit.optimize ? 'Cancel texture optimization' : `Optimize texture (max ${DEFAULT_OPTIMIZE.maxSize} px)`,
           toggle('optimize', edit.optimize ? null : DEFAULT_OPTIMIZE), { active: Boolean(edit.optimize) }),
         m.is3d && iconButton('flat', edit.to2d ? 'Keep as 3D' : 'Make 2D', toggle('to2d', !edit.to2d), { active: Boolean(edit.to2d) }),
-        m.textured && !m.solid && iconButton('trash', edit.removeTexture ? 'Keep texture' : 'Remove texture (keep its average colour)', () => {
+        m.textured && !m.solid && m.imageEditable && iconButton('trash', edit.removeTexture ? 'Keep texture' : 'Remove texture (keep its average colour)', () => {
           const removing = !edit.removeTexture;
           setEdit('materials', m, 'removeTexture', removing);
           if (removing) {
@@ -491,7 +493,10 @@ const VIEWS = {
     canEditAuthors: (c) => c.editableAuthors,
     size: (c) => c.bytes,
     preview: (c) => (c.thumbnail ? { src: c.thumbnail } : {}),
-    badges: (c) => [c.kind === 'group' && { text: 'Group', cls: 'dark' }, { text: formatBytes(c.bytes) }].filter(Boolean),
+    badges: (c) => [
+      c.kind === 'group' && { text: 'Group', cls: 'dark' },
+      { text: formatBytes(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Components inside it only add a small reference; their geometry is counted once, on their own card.` },
+    ].filter(Boolean),
     details: () => '',
     chips: () => [],
     actions: () => [],
@@ -513,7 +518,13 @@ function fileButton(name, title, onFile) {
   return el('label', { class: 'icon-btn', title }, icon(name), input);
 }
 
-const badge = ({ text, cls = '' }) => el('span', { class: `badge ${cls}` }, text);
+const badge = ({ text, cls = '', title }) => el('span', { class: `badge ${cls}`, title }, text);
+
+function cube({ src, color }) {
+  const fill = src ? `background-image: url("${src}")` : `background-color: ${colorCss(color)}`;
+  return el('div', { class: 'cube', 'aria-hidden': 'true' },
+    ...['front', 'right', 'top'].map((side) => el('div', { class: `face ${side}`, style: fill })));
+}
 
 // One object URL per picked file, reused across redraws instead of leaking a new one each time.
 const previewUrls = new WeakMap();
@@ -548,7 +559,10 @@ function card(kind, item) {
 
   const preview = view.preview(item, edit);
   const box = $('.preview', node);
-  if (preview.src) $('img', box).src = preview.src;
+  if (preview.cube) {
+    $('img', box).replaceWith(cube(preview));
+    box.classList.add('preview-3d');
+  } else if (preview.src) $('img', box).src = preview.src;
   else {
     $('img', box).remove();
     if (preview.color) box.style.background = colorCss(preview.color);
@@ -562,10 +576,23 @@ function card(kind, item) {
   name.disabled = !view.canRename(item);
   name.addEventListener('input', () => { setEdit(kind, item, 'name', name.value.trim()); refresh(); });
 
+  // Shows the name the item had when the file was imported, once it differs (saved or not).
+  const was = $('.was', node);
+  const original = state.original[kind].get(item.id);
+  $('.restore', was).addEventListener('click', () => {
+    name.value = original;
+    setEdit(kind, item, 'name', original);
+    refresh();
+  });
+
   const authors = $('.authors', node);
-  authors.value = authorsText(pendingAuthors(kind, item));
-  authors.disabled = !view.canEditAuthors(item);
-  authors.addEventListener('input', () => { setEdit(kind, item, 'authors', parseAuthors(authors.value)); refresh(); });
+  if (view.canEditAuthors) {
+    authors.value = authorsText(pendingAuthors(kind, item));
+    authors.disabled = !view.canEditAuthors(item);
+    authors.addEventListener('input', () => { setEdit(kind, item, 'authors', parseAuthors(authors.value)); refresh(); });
+  } else {
+    authors.closest('.field').remove();
+  }
 
   const reset = iconButton('undo', 'Undo changes', () => { view.reset(item); updateChangeCount(); redraw(); });
   reset.classList.add('reset');
@@ -583,6 +610,10 @@ function card(kind, item) {
     const edited = chips.length > 0;
     node.classList.toggle('edited', edited);
     reset.hidden = !edited;
+
+    const renamed = original !== undefined && pendingName(kind, item) !== original;
+    was.hidden = !renamed;
+    $('.was-name', was).textContent = original ?? '';
   }
   refresh();
   return node;
@@ -672,28 +703,59 @@ function actionAll2D() {
 }
 
 async function actionReduceSize() {
-  const textured = state.data.materials.filter((m) => m.textured && !m.solid && !state.edits.materials[m.id]?.removeTexture);
+  const all = state.data.materials.filter((m) => m.textured && !m.solid && !state.edits.materials[m.id]?.removeTexture);
+  const skipped = all.filter((m) => !m.imageEditable || m.rotated);
+  const textured = all.filter((m) => !skipped.includes(m));
+  const isPng = (m) => /\.png$/i.test(m.imageName);
   const sizeSel = el('select', { class: 'input' },
     ...[[512, '512 px (smallest)'], [1024, '1024 px (recommended)'], [2048, '2048 px (high detail)'], [8192, "Don't resize, only recompress"]]
       .map(([v, l]) => el('option', { value: v, selected: v === DEFAULT_OPTIMIZE.maxSize }, l)));
   const quality = el('input', { type: 'range', min: 60, max: 95, value: DEFAULT_OPTIMIZE.quality, class: 'range' });
   const qLabel = el('span', { class: 'muted' }, String(DEFAULT_OPTIMIZE.quality));
   const compress = el('input', { type: 'checkbox', checked: true });
-  const summary = el('p', { class: 'hint' });
+  const plan = el('ul', { class: 'plan' });
+  const textureList = el('ul', { class: 'plan-textures' });
+  const listToggle = el('summary', {});
+  const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  // Same rule as the server: fit inside max × max, keeping the aspect ratio, never enlarging.
+  const resized = (m, max) => {
+    const scale = m.pixels ? Math.min(1, max / Math.max(...m.pixels)) : 1;
+    return scale < 1 ? m.pixels.map((p) => Math.max(1, Math.round(p * scale))) : null;
+  };
   const update = () => {
     const max = Number(sizeSel.value);
-    const big = textured.filter((m) => m.pixels && Math.max(...m.pixels) > max);
+    const big = textured.filter((m) => resized(m, max));
+    const pngs = textured.filter(isPng);
+    const jpgs = textured.length - pngs.length;
     qLabel.textContent = quality.value;
-    summary.textContent = `${textured.length} textures will be recompressed${big.length ? `, ${big.length} of them resized` : ''}. Textures keep their real-world size in the model, and a texture is only replaced when the result is smaller.`;
+    plan.replaceChildren(...[
+      big.length && `Scale down ${count(big.length, 'texture')} to at most ${max} px on the longest side. They keep their size in the model, so they still fit surfaces exactly, with less detail up close.`,
+      jpgs && `Re-encode ${count(jpgs, 'JPG texture')} at quality ${quality.value}. This is lossy: lower quality saves more space but can look blurry or blocky up close.`,
+      pngs.length && `Re-encode ${count(pngs.length, 'PNG texture')} losslessly (the quality setting doesn't apply to PNG).`,
+      textured.length && 'Keep any texture whose new version isn\'t smaller exactly as it is.',
+      skipped.length && `Leave ${count(skipped.length, 'texture')} untouched: ${skipped.map((m) => m.imageName).join(', ')} (not a JPG or PNG, or stored with a rotation tag).`,
+      compress.checked && 'Re-pack every part of the file with the strongest standard compression. This is lossless: the content stays exactly the same.',
+      !textured.length && !compress.checked && 'Nothing to do.',
+    ].filter(Boolean).map((text) => el('li', {}, text)));
+    listToggle.textContent = `Show the ${count(textured.length, 'texture')}`;
+    textureList.replaceChildren(...[...textured].sort((a, b) => b.imageBytes - a.imageBytes).map((m) => {
+      const to = resized(m, max);
+      const px = m.pixels ? `${m.pixels.join('×')} px${to ? ` → ${to.join('×')} px` : ''}` : '';
+      return el('li', {}, el('span', { class: 'plan-name', title: m.name }, m.name),
+        el('span', { class: 'muted' }, [isPng(m) ? 'PNG' : 'JPG', px, formatBytes(m.imageBytes)].filter(Boolean).join(' · ')));
+    }));
   };
-  [sizeSel, quality].forEach((i) => i.addEventListener('input', update));
+  [sizeSel, quality, compress].forEach((i) => i.addEventListener('input', update));
   update();
   const body = [
     el('label', { class: 'field' }, 'Maximum texture size', sizeSel),
-    el('label', { class: 'field' }, el('span', {}, 'JPEG quality ', qLabel), quality),
+    el('label', { class: 'field' }, el('span', {}, 'JPG quality ', qLabel), quality),
     el('label', { class: 'toggle' }, compress, el('span', {}, 'Maximum compression for the whole file (lossless)')),
-    summary,
-  ];
+    el('p', { class: 'plan-title' }, 'What will happen'),
+    plan,
+    textured.length && el('details', { class: 'plan-details' }, listToggle, textureList),
+    el('p', { class: 'hint' }, 'Not changed: geometry, components, tags, material names, colours and settings, texture file names and formats, and material previews. Before you can download it, the saved file is checked against the original and rejected if anything else changed.'),
+  ].filter(Boolean);
   const ok = await openDialog({ title: 'Reduce file size', body, okText: 'Apply' });
   if (!ok) return;
   const opt = { maxSize: Number(sizeSel.value), quality: Number(quality.value) };
@@ -704,7 +766,7 @@ async function actionReduceSize() {
 }
 
 async function actionRemoveAllTextures() {
-  const list = state.data.materials.filter((m) => m.textured && !m.solid);
+  const list = state.data.materials.filter((m) => m.textured && !m.solid && m.imageEditable);
   if (!list.length) return toast('There are no textures to remove.');
   const total = list.reduce((s, m) => s + m.imageBytes, 0);
   const ok = await openDialog({
@@ -829,9 +891,11 @@ function switchTab(tab) {
 
 const drop = $('#drop-zone');
 $('#file-input').addEventListener('change', (e) => importFile(e.target.files[0]));
-drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); importFile(e.dataTransfer.files[0]); });
+// Files can be dropped anywhere, also while editing, so a downloaded copy can be re-imported.
+const hasFiles = (e) => Array.from(e.dataTransfer ? e.dataTransfer.types : []).includes('Files');
+window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.add('over'); });
+window.addEventListener('dragleave', (e) => { if (!e.relatedTarget) drop.classList.remove('over'); });
+window.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); importFile(e.dataTransfer.files[0]); });
 $$('[role=tab]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 $('#search').addEventListener('input', renderList);
 $('#save-btn').addEventListener('click', save);

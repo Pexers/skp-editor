@@ -25,14 +25,14 @@ test('name and author edits persist after reopening', { skip }, async () => {
   const comp = ov.components.find((c) => c.editableAuthors);
 
   const { buffer } = await SkpFile.saveSafely(original, {
-    materials: { [mat.id]: { name: 'Edited Material', authors: ['Pedro'] } },
+    materials: { [mat.id]: { name: 'Edited Material' } },
     components: { [comp.id]: { name: 'Edited Component', authors: ['Ana', 'Pedro'] } },
   });
 
   const after = await new SkpFile(buffer).overview({ previews: false });
   const m = after.materials.find((x) => x.id === mat.id);
   const c = after.components.find((x) => x.id === comp.id);
-  assert.deepStrictEqual([m.name, m.authors], ['Edited Material', ['Pedro']]);
+  assert.strictEqual(m.name, 'Edited Material');
   assert.deepStrictEqual([c.name, c.authors], ['Edited Component', ['Ana', 'Pedro']]);
 });
 

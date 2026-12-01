@@ -215,6 +215,13 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .preview .no-preview { display: none; font-size: 0.75rem; color: var(--muted); }
 .preview.empty { border-style: dashed; border-color: var(--border-strong); }
 .preview.empty .no-preview { display: block; }
+/* 3D materials: an isometric cube showing the texture or colour on three shaded faces. */
+.preview-3d { container-type: size; perspective: none; }
+.cube { position: relative; width: 50cqw; height: 50cqw; transform-style: preserve-3d; transform: rotateX(-35.26deg) rotateY(-45deg); }
+.cube .face { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.cube .front { transform: translateZ(25cqw); filter: brightness(0.85); }
+.cube .right { transform: rotateY(90deg) translateZ(25cqw); filter: brightness(0.62); }
+.cube .top { transform: rotateX(90deg) translateZ(25cqw); filter: brightness(1.08); }
 .badges { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .badges:empty { display: none; }
 .badge { font-size: 0.68rem; font-weight: 600; padding: 0.1rem 0.4rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
@@ -223,6 +230,11 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .fields { flex: 1; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .details { font-size: 0.75rem; color: var(--muted); }
 .details:empty { display: none; }
+.was { display: flex; align-items: baseline; gap: 0.3rem; font-size: 0.75rem; color: var(--muted); margin-top: -0.3rem; min-width: 0; }
+.was[hidden] { display: none; }
+.was-name { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.restore { font: inherit; border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; flex-shrink: 0; }
+.restore:hover { color: var(--accent-hover); }
 .chips { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .chips:empty { display: none; }
 .chip { font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--edited-soft); color: #8a5a00; border: 1px solid #f1d48f; }
@@ -238,6 +250,13 @@ dialog h2 { margin: 0; font-size: 1.1rem; }
 #dialog-body p { margin: 0; }
 .hint { font-size: 0.82rem; color: var(--muted); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.3rem; }
+#dialog-body p.plan-title { font-size: 0.82rem; font-weight: 600; margin-bottom: -0.5rem; }
+.plan { margin: 0; padding-left: 1.1rem; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.plan-details summary { font-size: 0.82rem; cursor: pointer; color: var(--accent-hover); }
+.plan-textures { list-style: none; margin: 0.4rem 0 0; padding: 0; max-height: 180px; overflow: auto; font-size: 0.78rem; }
+.plan-textures li { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.2rem 0; border-bottom: 1px solid var(--border); }
+.plan-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.plan-textures .muted { white-space: nowrap; }
 
 /* ---------- toasts ---------- */
 #toasts { position: fixed; bottom: 1.2rem; right: 1.2rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; max-width: min(420px, 90vw); }

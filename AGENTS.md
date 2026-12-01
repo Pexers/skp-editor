@@ -60,7 +60,10 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 - Keep the container layout: same header, same entries, same order, same
   compression method per entry. Only standard deflate is used.
 - Images keep their original file name and format. JPEGs are written as
-  baseline (not progressive) and PNGs as standard non-palette PNG.
+  baseline (not progressive) and PNGs as standard non-palette PNG; don't use
+  sharp's `mozjpeg` preset, which forces progressive output. Only `.jpg`,
+  `.jpeg` and `.png` textures are rewritten. `verifySave` rejects any
+  rewritten image that breaks these rules.
 - Do not remove, add or rename entries, and do not change `model.dat`
   structure beyond what `verifySave` allows.
 - Before releasing a new kind of edit, open an edited file in the desktop
@@ -71,10 +74,16 @@ reads `.skp` files. Prefer conservative, widely supported encodings:
 - Every save must go through `SkpFile.saveSafely` (`lib/skp.js`). It edits a
   private copy and runs `verifySave` (`lib/verify.js`) before anything is
   returned. Do not add another save path.
-- `verifySave` allows changes only to names, author attribute dictionaries,
-  and the material files being edited. Other entries may be recompressed, but
-  their uncompressed content must stay byte-identical. If you add a new kind
-  of edit, widen the verifier for exactly that field and nothing else.
+- `verifySave` allows changes only to component names, component author
+  attribute dictionaries, and the material files being edited. Other entries
+  may be recompressed, but their uncompressed content must stay
+  byte-identical. If you add a new kind of edit, widen the verifier for
+  exactly that field and nothing else.
+- A material's display name lives only in its `material.xml`. Its material
+  record in `model.dat` (tag `0x32c8`) must never change: its name (tag
+  `0x32cc`) is the key of its `materials/<key>/` folder, and changing it makes
+  the material load blank (white). Materials have no authors. The verifier
+  rejects any change to a material record.
 - The server stores only verified buffers. A failed save must leave the last
   good version in place.
 - Untouched ZIP entries and `model.dat` records are written back byte-for-byte.
