@@ -1,0 +1,19 @@
+{
+  "name": "skp-editor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web UI to edit material names, images and authors, and component names and authors, in .skp files.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "sharp": "^0.35.6"
+  }
+}

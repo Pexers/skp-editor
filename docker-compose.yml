@@ -1,0 +1,25 @@
+services:
+  skp-editor:
+    build:
+      context: .
+      target: app
+    image: skp-editor
+    container_name: skp-editor
+    ports:
+      - "8080:8080"
+    environment:
+      MAX_FILE_MB: "500"
+    restart: unless-stopped
+
+  # Runs the test suite: `docker compose run --rm test`
+  # Put a sample model at ./fixtures/sample.skp (not committed, not baked into images).
+  test:
+    build:
+      context: .
+      target: test
+    image: skp-editor-test
+    profiles: ["test"]
+    environment:
+      SKP_FIXTURE: /fixtures/sample.skp
+    volumes:
+      - ./fixtures:/fixtures:ro

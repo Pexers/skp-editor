@@ -1,0 +1,5 @@
+#!/bin/sh
+# Adds the Copilot co-author trailer to every commit message, unless it's already there.
+# Enable once per clone: git config core.hooksPath .githooks
+git interpret-trailers --in-place --if-exists addIfDifferent \
+  --trailer "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>" "$1"

@@ -1,0 +1,90 @@
+# AGENTS.md
+
+Guidance for AI agents and contributors working on this repository.
+
+## Always use Docker
+
+Run, build and test this project **only through Docker Compose**. Do not run
+`npm install`, `npm start`, `node server.js` or `npm test` on the host, and do
+not commit a host `node_modules/`.
+
+| Task | Command |
+|---|---|
+| Build and start the app | `docker compose up -d --build` |
+| Open the UI | <http://localhost:8080> |
+| View logs | `docker compose logs -f skp-editor` |
+| Stop | `docker compose down` |
+| Run the tests | `docker compose run --rm --build test` |
+
+The tests need a sample model at `fixtures/sample.skp` (git-ignored and mounted
+read-only into the test container). Without it, the tests are skipped.
+
+When dependencies change, update `package.json` and regenerate
+`package-lock.json` inside a container, for example:
+`docker run --rm -v "$PWD":/app -w /app node:20-alpine npm install --package-lock-only`.
+
+## Commits
+
+Every commit is credited to Copilot as co-author by the `commit-msg` hook in
+`.githooks/`. Enable it once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+## Tests: core behaviour only
+
+Keep `test/` limited to the core guarantees of the file format layer:
+
+- an unedited save reproduces the input byte-for-byte;
+- edits (names, authors) persist after reopening;
+- maximum compression changes no entry's content;
+- texture edits keep entry names, order and image formats;
+- verification rejects output that changed outside the requested edits.
+
+Do **not** add tests for specific UI features, individual edge cases, or
+one-off regression tests. Add a test only when it protects one of the core
+guarantees above, or a new guarantee of the same level.
+
+## Naming
+
+The app is called **SKP Editor**. Write `.skp` when referring to the file
+format in code, UI text, comments and docs. Do not mention the name of the
+desktop application that creates these files.
+
+## The output must always open in the desktop application
+
+Every downloaded file must be importable into the desktop application that
+reads `.skp` files. Prefer conservative, widely supported encodings:
+
+- Keep the container layout: same header, same entries, same order, same
+  compression method per entry. Only standard deflate is used.
+- Images keep their original file name and format. JPEGs are written as
+  baseline (not progressive) and PNGs as standard non-palette PNG.
+- Do not remove, add or rename entries, and do not change `model.dat`
+  structure beyond what `verifySave` allows.
+- Before releasing a new kind of edit, open an edited file in the desktop
+  application by hand. The automated checks can't do this.
+
+## Never corrupt a file
+
+- Every save must go through `SkpFile.saveSafely` (`lib/skp.js`). It edits a
+  private copy and runs `verifySave` (`lib/verify.js`) before anything is
+  returned. Do not add another save path.
+- `verifySave` allows changes only to names, author attribute dictionaries,
+  and the material files being edited. Other entries may be recompressed, but
+  their uncompressed content must stay byte-identical. If you add a new kind
+  of edit, widen the verifier for exactly that field and nothing else.
+- The server stores only verified buffers. A failed save must leave the last
+  good version in place.
+- Untouched ZIP entries and `model.dat` records are written back byte-for-byte.
+  Keep it that way.
+
+## Layout
+
+- `lib/zip.js`: ZIP reader and writer that keeps unedited entries byte-for-byte.
+- `lib/tlv.js`: lazy parser for the `model.dat` record tree (2-byte tag, 4-byte length).
+- `lib/skp.js`: materials, components, authors, image replacement, 3D→2D, `saveSafely`.
+- `lib/verify.js`: independent check of every saved file.
+- `server.js`: Express API (import, save, download); sessions are kept in memory only.
+- `public/`: static UI with no build step (`app.js`, `colors.js` palette for colour naming).
