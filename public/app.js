@@ -303,7 +303,7 @@ function render() {
   updateChangeCount();
 }
 
-// Parts of the file, in the order shown. Keys match SkpFile.sizeBreakdown().
+// Parts of the file (displayed largest first). Keys match SkpFile.sizeBreakdown().
 const SIZE_PARTS = [
   ['model', 'Model geometry', 'Faces, edges, components and groups'],
   ['textures', 'Material textures', 'Textures used by materials'],
@@ -314,14 +314,15 @@ const SIZE_PARTS = [
 
 function renderStats() {
   const { sizes } = state.data;
+  const parts = [...SIZE_PARTS].sort(([a], [b]) => sizes[b] - sizes[a]);
   const total = Object.values(sizes).reduce((a, b) => a + b, 0);
   const pct = (n) => (total ? (n / total) * 100 : 0);
   $('#stat-file').textContent = formatBytes(total);
   $('#file-size').textContent = formatBytes(total);
-  $('#size-bar').setAttribute('aria-label', SIZE_PARTS.map(([k, label]) => `${label} ${formatBytes(sizes[k])}`).join(', '));
-  $('#size-bar').replaceChildren(...SIZE_PARTS.filter(([k]) => sizes[k] > 0).map(([k, label]) =>
+  $('#size-bar').setAttribute('aria-label', parts.map(([k, label]) => `${label} ${formatBytes(sizes[k])}`).join(', '));
+  $('#size-bar').replaceChildren(...parts.filter(([k]) => sizes[k] > 0).map(([k, label]) =>
     el('span', { class: `seg seg-${k}`, style: `width: ${pct(sizes[k])}%`, title: `${label}: ${formatBytes(sizes[k])}` })));
-  $('#size-legend').replaceChildren(...SIZE_PARTS.map(([k, label, hint]) =>
+  $('#size-legend').replaceChildren(...parts.map(([k, label, hint]) =>
     el('div', { class: 'legend-item', title: hint },
       el('span', { class: `dot seg-${k}` }),
       el('span', { class: 'legend-label' }, label),
