@@ -339,11 +339,21 @@ function nameMatches(kind, item) {
 const isEdited = (kind, item) => Boolean(state.edits[kind][item.id]);
 const hasAuthors = (kind, item) => pendingAuthors(kind, item).length > 0;
 const baseName = (name) => name.replace(/#\d+$/, '').trim().toLowerCase();
-const LARGE_TEXTURE = 300 * 1024;
+const SIZE_MEDIUM = 250 * 1024;
+const SIZE_HIGH = 1024 * 1024;
+const sizeClass = (bytes) => (bytes >= SIZE_HIGH ? 'size-high' : bytes >= SIZE_MEDIUM ? 'size-med' : 'size-low');
 
 // Each group is a row in the Filter menu with checkbox options. Within a group,
 // an item is shown if it matches any checked option; no checks means no filter.
 // Groups combine with AND. `test` gets (item, ctx).
+const sizeGroup = (label, getBytes, hasSize = () => true) => ({
+  id: 'size', label,
+  options: [
+    ['high', '≥ 1 MB', (i) => hasSize(i) && getBytes(i) >= SIZE_HIGH],
+    ['medium', '250 KB – 1 MB', (i) => hasSize(i) && getBytes(i) >= SIZE_MEDIUM && getBytes(i) < SIZE_HIGH],
+    ['low', '< 250 KB', (i) => hasSize(i) && getBytes(i) < SIZE_MEDIUM],
+  ],
+});
 const authorsGroup = (kind) => ({
   id: 'authors', label: 'Authors',
   options: [['with', 'With authors', (i) => hasAuthors(kind, i)], ['without', 'Without authors', (i) => !hasAuthors(kind, i)]],
@@ -482,10 +492,7 @@ const VIEWS = {
           ['3d', '3D', (m) => m.is3d],
         ],
       },
-      {
-        id: 'size', label: 'Texture size',
-        options: [['large', `Large (> ${formatBytes(LARGE_TEXTURE)})`, (m) => m.imageBytes > LARGE_TEXTURE], ['small', 'Small', (m) => m.textured && m.imageBytes <= LARGE_TEXTURE]],
-      },
+      sizeGroup('Texture size', (m) => m.imageBytes, (m) => m.textured && !m.solid),
       statusGroup('materials'),
     ],
     // Items of the Actions menu; null draws a separator.
@@ -511,7 +518,7 @@ const VIEWS = {
       const badges = [];
       if (m.is3d && !edit.to2d) badges.push({ text: '3D', cls: 'dark' });
       if (m.colorized) badges.push({ text: 'Colourised', title: 'This material recolours its texture with its own colour, so the model looks different from the texture itself. The preview shows the recoloured swatch stored in the file; Download texture gives the original image.' });
-      if (m.textured && !m.solid) badges.push({ text: formatBytes(m.imageBytes), cls: m.imageBytes > LARGE_TEXTURE ? 'warn' : '' });
+      if (m.textured && !m.solid) badges.push({ text: formatBytes(m.imageBytes), cls: sizeClass(m.imageBytes) });
       return badges;
     },
     details(m) {
@@ -576,6 +583,7 @@ const VIEWS = {
           ['nested-group', 'Nested in a group', (c) => nestedInKind(c, 'group')],
         ],
       },
+      sizeGroup('Size', (c) => c.bytes),
       authorsGroup('components'),
       statusGroup('components'),
     ],
@@ -595,7 +603,7 @@ const VIEWS = {
     badges: (c) => [
       c.kind === 'group' && { text: 'Group', cls: 'dark' },
       !c.topLevel && c.parents.length && { text: 'Nested', title: 'Nested in another component or group. In the desktop application it appears under its parent in the Outliner, not at the model\'s top level.' },
-      { text: formatBytes(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Nested items only add a small reference; their geometry is counted once, on their own card.` },
+      { text: formatBytes(c.bytes), cls: sizeClass(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Nested items only add a small reference; their geometry is counted once, on their own card.` },
     ].filter(Boolean),
     details: (c) => (c.parents.length ? `Nested in ${c.parents.map((id) => pendingName('components', componentById(id))).join(', ')}${c.topLevel ? ' and at the top level' : ''}` : ''),
     chips: () => [],
