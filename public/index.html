@@ -42,6 +42,7 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/></symbol>
     <symbol id="i-theme-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="i-theme-dark" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></symbol>
+    <symbol id="i-group" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5" stroke-dasharray="3.5 2.5"/></symbol>
   </svg>
 
   <header class="topbar">
@@ -123,7 +124,17 @@
       </div>
 
       <div id="materials" class="grid"></div>
-      <div id="components" class="grid" hidden></div>
+      <div id="components-view" class="components-view" hidden>
+        <aside id="component-tree" class="tree-panel" aria-label="Component hierarchy">
+          <div class="tree-head">
+            <span class="tree-title">Hierarchy</span>
+            <button type="button" id="tree-toggle-all" class="tree-action" hidden></button>
+          </div>
+          <div id="tree-list" class="tree-list" role="tree"></div>
+          <div id="tree-resizer" class="tree-resizer" role="separator" aria-orientation="vertical" aria-label="Resize hierarchy panel" title="Drag to resize · Double-click to reset"></div>
+        </aside>
+        <div id="components" class="grid"></div>
+      </div>
     </section>
   </main>
 

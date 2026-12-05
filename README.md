@@ -53,10 +53,11 @@ and make it smaller, all without installing anything.
 
 - Rename them, set authors and spot duplicates. A renamed item shows its
   previous name, with a link to restore it.
-- Each card says which components or groups it's placed inside. **Inner**
-  marks items placed inside a component and **Grouped** items placed inside
-  a group. The **Placement** filter shows items at the top level, inside a
-  component, or inside a group.
+- Each card shows where it is placed. **Nested** marks items that only appear
+  nested in another component or group, and the **Placement** filter shows
+  items at the top level, nested in a component, or nested in a group.
+- Browse the resizable **Hierarchy** tree on the left to see what is nested in
+  what.
 
 **File size**
 

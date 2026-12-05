@@ -271,7 +271,11 @@ main { padding: 1.5rem; max-width: 1440px; margin: 0 auto; }
 .menu-item.selected .icon { visibility: visible; color: var(--accent); }
 
 #filter-btn.has-filters { border-color: var(--accent); color: var(--accent-hover); }
-.filter-count { min-width: 1.2rem; padding: 0 0.35rem; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.72rem; font-weight: 700; text-align: center; }
+.filter-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.2rem; height: 1.2rem; padding: 0 0.35rem; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: 0.72rem; font-weight: 700; line-height: 1;
+}
 .submenu-row {
   position: relative; display: flex; align-items: center; gap: 0.6rem;
   padding: 0.55rem 0.7rem; border-radius: 6px; cursor: default; font-size: 0.9rem;
@@ -312,7 +316,7 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .range { width: 100%; accent-color: var(--accent); }
 
 /* ---------- cards (shared by materials and components) ---------- */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 1rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; }
 .card {
   display: flex; gap: 1rem; padding: 0.9rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
@@ -357,6 +361,74 @@ input:disabled { background: var(--surface-2); color: var(--muted); }
 .actions .icon-btn { width: 28px; height: 28px; border-radius: 6px; }
 .actions .icon-btn .icon { width: 15px; height: 15px; }
 .empty { color: var(--muted); padding: 2rem; text-align: center; grid-column: 1 / -1; }
+
+/* ---------- component hierarchy tree ---------- */
+.components-view { display: flex; gap: 0.85rem; align-items: flex-start; }
+.components-view .grid { flex: 1; min-width: 0; }
+.tree-panel {
+  --tree-w: 220px;
+  flex: 0 0 var(--tree-w); width: var(--tree-w); position: sticky; top: 4.6rem;
+  max-height: min(600px, calc(100vh - 6.5rem)); display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); overflow: hidden;
+}
+.tree-resizer {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 6px;
+  cursor: col-resize; z-index: 2; touch-action: none;
+}
+.tree-resizer::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 2px;
+  background: transparent; transition: background 0.15s;
+}
+.tree-resizer:hover::after, body.resizing-tree .tree-resizer::after { background: var(--accent); }
+body.resizing-tree { cursor: col-resize; user-select: none; }
+.tree-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.4rem;
+  padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--border);
+}
+.tree-title { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.tree-action {
+  font: inherit; font-size: 0.72rem; font-weight: 500; color: var(--muted);
+  background: none; border: none; padding: 0.1rem 0.3rem; border-radius: 5px; cursor: pointer;
+}
+.tree-action:hover { color: var(--text); background: var(--surface-2); }
+.tree-list { overflow: auto; padding: 0.3rem; display: flex; flex-direction: column; gap: 1px; }
+.tree-row {
+  display: flex; align-items: center; gap: 0.25rem; width: 100%;
+  padding: 0.22rem 0.35rem; border-radius: 5px; font-size: 0.78rem;
+  color: var(--text); cursor: pointer; user-select: none; min-width: 0;
+}
+.tree-row:hover { background: var(--surface-2); }
+.tree-row.selected { background: var(--accent-soft); color: var(--accent-hover); font-weight: 600; }
+.tree-row.group { color: var(--muted); }
+.tree-row.group.selected { color: var(--accent-hover); }
+.tree-caret {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 16px; height: 16px; padding: 0; background: none; border: none; border-radius: 4px;
+  color: var(--muted); cursor: pointer; transition: transform 0.12s;
+}
+.tree-caret:hover { color: var(--text); background: var(--border); }
+.tree-caret .icon { width: 12px; height: 12px; }
+.tree-caret.open { transform: rotate(90deg); }
+.tree-caret-spacer { width: 16px; flex-shrink: 0; }
+.tree-kind { width: 13px; height: 13px; flex-shrink: 0; color: var(--muted); }
+.tree-row.selected .tree-kind { color: var(--accent); }
+.tree-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tree-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--edited); flex-shrink: 0; }
+.tree-count { font-size: 0.68rem; color: var(--muted); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.tree-children {
+  margin-left: 0.65rem; padding-left: 0.25rem; border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.tree-section {
+  display: flex; align-items: center; gap: 0.25rem; width: 100%;
+  margin-top: 0.35rem; padding: 0.3rem 0.35rem 0.2rem; border: none; border-top: 1px solid var(--border);
+  background: none; font: inherit; font-size: 0.7rem; font-weight: 600; color: var(--muted);
+  cursor: pointer; text-align: left;
+}
+.tree-section:hover { color: var(--text); }
+.tree-empty { font-size: 0.78rem; color: var(--muted); padding: 0.6rem 0.4rem; text-align: center; }
+
 /* ---------- dialog ---------- */
 dialog { background: var(--surface); color: var(--text); border: none; border-radius: 14px; padding: 0; width: min(520px, 92vw); box-shadow: var(--shadow-lg); }
 dialog::backdrop { background: var(--backdrop); }
@@ -385,6 +457,12 @@ dialog h2 { margin: 0; font-size: 1.1rem; }
 .toast-error { background: var(--danger); color: #fff; }
 .toast.leaving { opacity: 0; transform: translateY(8px); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 900px) {
+  .components-view { flex-direction: column; }
+  .tree-panel { position: static; width: 100%; flex: none; max-height: 220px; }
+  .tree-resizer { display: none; }
+}
 
 @media (max-width: 760px) {
   main { padding: 1rem; }

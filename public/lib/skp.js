@@ -118,10 +118,10 @@ function childPath(node, tags) {
 
 function decodeVariant(node) {
   if (!node || node.tag !== TAG.VARIANT) return null;
-  const inner = node.tryChildren()?.[0];
-  if (!inner) return null;
-  if (inner.tag === TAG.V_STRING) return inner.text();
-  if (inner.tag === TAG.V_ARRAY) return (inner.tryChildren() || []).map(decodeVariant);
+  const child = node.tryChildren()?.[0];
+  if (!child) return null;
+  if (child.tag === TAG.V_STRING) return child.text();
+  if (child.tag === TAG.V_ARRAY) return (child.tryChildren() || []).map(decodeVariant);
   return null;
 }
 
@@ -332,7 +332,7 @@ export class SkpFile {
   }
 
   // Counts where each definition is placed: at the model's top level, or
-  // inside other components and groups (nested). Read-only.
+  // nested in other components and groups. Read-only.
   _loadPlacements() {
     const list = (contents, tag) => (contents && childPath(contents, [tag])?.tryChildren()) || [];
     const instancesIn = (contents) => [

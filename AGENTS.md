@@ -52,6 +52,9 @@ The app is called **SKP Editor**. Write `.skp` when referring to the file
 format in code, UI text, comments and docs. Do not mention the name of the
 desktop application that creates these files.
 
+Use **nested** / **nested in** consistently for component and group hierarchy
+in code, UI text, comments and docs (not "inner", "grouped", or "inside").
+
 ## The output must always open in the desktop application
 
 Every downloaded file must be importable into the desktop application that

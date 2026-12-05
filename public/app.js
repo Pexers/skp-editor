@@ -253,6 +253,8 @@ async function startOver() {
   Object.assign(state, { loaded: false, undownloaded: false, data: null, original: null, edits: emptyEdits() });
   $('#materials').replaceChildren();
   $('#components').replaceChildren();
+  $('#tree-list').replaceChildren();
+  resetTreeState();
   $('#search').value = '';
   $('#editor').hidden = true;
   $('#file-info').hidden = true;
@@ -272,6 +274,7 @@ async function importFile(file) {
     const data = withUrls(await call('open', { data: bytes, name: file.name }, [bytes]));
     const names = (list) => new Map(list.map((x) => [x.id, x.name]));
     const original = { materials: names(data.materials), components: names(data.components) };
+    resetTreeState();
     Object.assign(state, { loaded: true, undownloaded: false, data, original, edits: emptyEdits() });
     $('#import').hidden = true;
     $('#editor').hidden = false;
@@ -459,9 +462,9 @@ function emptyNote() {
 
 // ---------- cards ----------
 
-// Where a component is placed: inside components ("inner") or groups ("grouped"), per its card's "Inside …" line.
+// Placement helpers: whether an item is nested in a component or a group.
 const componentById = (id) => state.data.components.find((c) => c.id === id);
-const insideKind = (c, kind) => c.parents.some((id) => componentById(id)?.kind === kind);
+const nestedInKind = (c, kind) => c.parents.some((id) => componentById(id)?.kind === kind);
 
 // Materials and components share one card layout. Each view describes only
 // what differs: preview, badges, details line, extra edit chips and actions.
@@ -571,8 +574,8 @@ const VIEWS = {
         id: 'placement', label: 'Placement',
         options: [
           ['top', 'Top level', (c) => c.topLevel > 0],
-          ['in-component', 'Inside a component', (c) => insideKind(c, 'component')],
-          ['in-group', 'Inside a group', (c) => insideKind(c, 'group')],
+          ['nested-component', 'Nested in a component', (c) => nestedInKind(c, 'component')],
+          ['nested-group', 'Nested in a group', (c) => nestedInKind(c, 'group')],
         ],
       },
       authorsGroup('components'),
@@ -593,11 +596,10 @@ const VIEWS = {
     preview: (c) => (c.thumbnail ? { src: c.thumbnail } : {}),
     badges: (c) => [
       c.kind === 'group' && { text: 'Group', cls: 'dark' },
-      !c.topLevel && insideKind(c, 'component') && { text: 'Inner', title: 'Placed inside another component. In the desktop application it appears inside that component in the Outliner, not in the model\'s top level.' },
-      !c.topLevel && insideKind(c, 'group') && { text: 'Grouped', title: 'Placed inside a group. In the desktop application it appears inside that group in the Outliner, not in the model\'s top level.' },
-      { text: formatBytes(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Components inside it only add a small reference; their geometry is counted once, on their own card.` },
+      !c.topLevel && c.parents.length && { text: 'Nested', title: 'Nested in another component or group. In the desktop application it appears under its parent in the Outliner, not at the model\'s top level.' },
+      { text: formatBytes(c.bytes), title: `Uncompressed size of this ${c.kind}'s own geometry. Nested items only add a small reference; their geometry is counted once, on their own card.` },
     ].filter(Boolean),
-    details: (c) => (c.parents.length ? `Inside ${c.parents.map((id) => pendingName('components', componentById(id))).join(', ')}${c.topLevel ? ' and at the top level' : ''}` : ''),
+    details: (c) => (c.parents.length ? `Nested in ${c.parents.map((id) => pendingName('components', componentById(id))).join(', ')}${c.topLevel ? ' and at the top level' : ''}` : ''),
     chips: () => [],
     actions: () => [],
     reset(c) {
@@ -620,11 +622,212 @@ function cube({ src, color }) {
     ...['front', 'right', 'top'].map((side) => el('div', { class: `face ${side}`, style: fill })));
 }
 
+const treeState = { selected: null, expanded: new Set(), showUnplaced: false };
+
+function resetTreeState() {
+  treeState.selected = null;
+  treeState.expanded.clear();
+  treeState.showUnplaced = false;
+}
+
+function componentGraph(all) {
+  const byId = new Map(all.map((c) => [c.id, c]));
+  const children = new Map(all.map((c) => [c.id, []]));
+  for (const c of all) {
+    for (const p of c.parents) {
+      if (children.has(p)) children.get(p).push(c);
+    }
+  }
+  const roots = all.filter((c) => c.topLevel > 0);
+  const unplaced = all.filter((c) => c.topLevel === 0 && !c.parents.some((p) => byId.has(p)));
+  return { byId, children, roots, unplaced };
+}
+
+function subtreeIds(rootId, children) {
+  const ids = new Set();
+  const walk = (id) => {
+    if (ids.has(id)) return;
+    ids.add(id);
+    for (const child of children.get(id) || []) walk(child.id);
+  };
+  walk(rootId);
+  return ids;
+}
+
+function renderTree(all, graph) {
+  const q = $('#search').value.trim().toLowerCase();
+  const matchMemo = new Map();
+  const branchMatches = (item, seen = new Set()) => {
+    if (!q) return true;
+    if (matchMemo.has(item.id)) return matchMemo.get(item.id);
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    const self = pendingName('components', item).toLowerCase().includes(q);
+    const kids = (graph.children.get(item.id) || []).some((k) => branchMatches(k, seen));
+    const hit = self || kids;
+    matchMemo.set(item.id, hit);
+    return hit;
+  };
+
+  const expandableKeys = [];
+  const collectKeys = (items, prefix = '', ancestors = new Set()) => {
+    for (const item of items) {
+      if (ancestors.has(item.id)) continue;
+      const key = `${prefix}/${item.id}`;
+      const kids = (graph.children.get(item.id) || []).filter((k) => !ancestors.has(k.id));
+      if (kids.length) {
+        expandableKeys.push(key);
+        const next = new Set(ancestors);
+        next.add(item.id);
+        collectKeys(kids, key, next);
+      }
+    }
+  };
+  collectKeys(graph.roots);
+  collectKeys(graph.unplaced, 'u');
+
+  const toggleBtn = $('#tree-toggle-all');
+  toggleBtn.hidden = expandableKeys.length === 0;
+  if (!toggleBtn.hidden) {
+    const anyOpen = treeState.expanded.size > 0;
+    toggleBtn.textContent = anyOpen ? 'Collapse all' : 'Expand all';
+    toggleBtn.onclick = () => {
+      if (anyOpen) treeState.expanded.clear();
+      else {
+        for (const k of expandableKeys) treeState.expanded.add(k);
+        if (graph.unplaced.some((c) => (graph.children.get(c.id) || []).length)) treeState.showUnplaced = true;
+      }
+      renderTree(all, graph);
+    };
+  }
+
+  const buildBranch = (item, prefix, ancestors) => {
+    const key = `${prefix}/${item.id}`;
+    const nextAncestors = new Set(ancestors);
+    nextAncestors.add(item.id);
+    const allKids = sortItems('components', (graph.children.get(item.id) || []).filter((k) => !nextAncestors.has(k.id)));
+    const kids = q ? allKids.filter((k) => branchMatches(k)) : allKids;
+    const hasKids = kids.length > 0;
+    const open = hasKids && (Boolean(q) || treeState.expanded.has(key));
+    const selected = treeState.selected === item.id;
+    const name = pendingName('components', item);
+
+    const toggleExpand = (e) => {
+      e.stopPropagation();
+      if (treeState.expanded.has(key)) treeState.expanded.delete(key);
+      else treeState.expanded.add(key);
+      renderTree(all, graph);
+    };
+
+    const caret = hasKids
+      ? el('button', { type: 'button', class: `tree-caret${open ? ' open' : ''}`, title: open ? 'Collapse' : 'Expand', 'aria-label': open ? 'Collapse' : 'Expand', onclick: toggleExpand }, icon('chevron-right'))
+      : el('span', { class: 'tree-caret-spacer', 'aria-hidden': 'true' });
+
+    const kindIcon = icon(item.kind === 'group' ? 'group' : 'flat');
+    kindIcon.classList.add('tree-kind');
+
+    const dot = el('span', { class: 'tree-dot', title: 'Unsaved changes' });
+    dot.hidden = !isEdited('components', item);
+
+    const row = el('div', {
+      class: `tree-row${item.kind === 'group' ? ' group' : ''}${selected ? ' selected' : ''}`,
+      role: 'treeitem',
+      tabindex: '0',
+      'data-id': item.id,
+      'aria-selected': String(selected),
+      ...(hasKids ? { 'aria-expanded': String(open) } : {}),
+      title: `${name} (${item.kind === 'group' ? 'Group' : 'Component'})`,
+      onclick: () => {
+        treeState.selected = selected ? null : item.id;
+        renderCards('components');
+      },
+      ondblclick: hasKids ? toggleExpand : null,
+      onkeydown: (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+        else if (e.key === 'ArrowRight' && hasKids && !open) { e.preventDefault(); toggleExpand(e); }
+        else if (e.key === 'ArrowLeft' && hasKids && open) { e.preventDefault(); toggleExpand(e); }
+      },
+    }, caret, kindIcon, el('span', { class: 'tree-label' }, name), dot, allKids.length ? el('span', { class: 'tree-count', title: `${allKids.length} nested` }, String(allKids.length)) : null);
+
+    if (!open) return row;
+    return el('div', { class: 'tree-node' }, row, el('div', { class: 'tree-children', role: 'group' }, ...kids.map((k) => buildBranch(k, key, nextAncestors))));
+  };
+
+  const nodes = [];
+  nodes.push(el('div', {
+    class: `tree-row${treeState.selected === null ? ' selected' : ''}`,
+    role: 'treeitem',
+    tabindex: '0',
+    'aria-selected': String(treeState.selected === null),
+    onclick: () => {
+      if (treeState.selected === null) return;
+      treeState.selected = null;
+      renderCards('components');
+    },
+    onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } },
+  }, el('span', { class: 'tree-caret-spacer', 'aria-hidden': 'true' }), el('span', { class: 'tree-label' }, 'All components & groups'), el('span', { class: 'tree-count' }, String(all.length))));
+
+  const visibleRoots = sortItems('components', q ? graph.roots.filter((r) => branchMatches(r)) : graph.roots);
+  for (const r of visibleRoots) nodes.push(buildBranch(r, '', new Set()));
+
+  const visibleUnplaced = sortItems('components', q ? graph.unplaced.filter((u) => branchMatches(u)) : graph.unplaced);
+  if (visibleUnplaced.length) {
+    const showU = Boolean(q) || treeState.showUnplaced;
+    const secCaret = icon('chevron-right');
+    const secBtn = el('button', {
+      type: 'button',
+      class: 'tree-section',
+      'aria-expanded': String(showU),
+      onclick: () => { treeState.showUnplaced = !treeState.showUnplaced; renderTree(all, graph); },
+    }, el('span', { class: `tree-caret${showU ? ' open' : ''}` }, secCaret), el('span', { class: 'tree-label' }, 'Not placed in model'), el('span', { class: 'tree-count' }, String(visibleUnplaced.length)));
+    nodes.push(secBtn);
+    if (showU) {
+      for (const u of visibleUnplaced) nodes.push(buildBranch(u, 'u', new Set()));
+    }
+  }
+
+  if (q && !visibleRoots.length && !visibleUnplaced.length) {
+    nodes.push(el('div', { class: 'tree-empty' }, 'No matches in hierarchy.'));
+  }
+
+  $('#tree-list').replaceChildren(...nodes);
+}
+
+function syncTreeItem(item) {
+  const name = pendingName('components', item);
+  const edited = isEdited('components', item);
+  for (const row of $$(`#tree-list .tree-row[data-id="${CSS.escape(item.id)}"]`)) {
+    $('.tree-label', row).textContent = name;
+    row.title = `${name} (${item.kind === 'group' ? 'Group' : 'Component'})`;
+    $('.tree-dot', row).hidden = !edited;
+  }
+}
+
 function renderCards(kind) {
   const view = VIEWS[kind];
   const all = view.list();
   const ctx = kind === 'components' ? { counts: nameCounts(all) } : {};
-  const list = sortItems(kind, all.filter((item) => filterPasses(kind, item, ctx) && nameMatches(kind, item)));
+  let scope = null;
+  if (kind === 'components') {
+    const graph = componentGraph(all);
+    if (treeState.selected && !graph.byId.has(treeState.selected)) treeState.selected = null;
+    renderTree(all, graph);
+    if (treeState.selected) scope = subtreeIds(treeState.selected, graph.children);
+  }
+  let list = sortItems(kind, all.filter((item) => {
+    if (scope && !scope.has(item.id)) return false;
+    if (!nameMatches(kind, item)) return false;
+    // When the user selects a specific item in the tree (e.g. a group), show it even if the Type filter excludes its kind.
+    if (kind === 'components' && item.id === treeState.selected) return true;
+    return filterPasses(kind, item, ctx);
+  }));
+  if (kind === 'components' && treeState.selected) {
+    const idx = list.findIndex((i) => i.id === treeState.selected);
+    if (idx > 0) {
+      const [picked] = list.splice(idx, 1);
+      list.unshift(picked);
+    }
+  }
   $(`#${kind}`).replaceChildren(...(list.length ? list.map((item) => card(kind, item)) : [emptyNote()]));
   if (state.tab === kind) setResultCount(list.length, all.length, view.countNoun);
 }
@@ -701,6 +904,7 @@ function card(kind, item) {
     const renamed = original !== undefined && pendingName(kind, item) !== original;
     was.hidden = !renamed;
     $('.was-name', was).textContent = original ?? '';
+    if (kind === 'components') syncTreeItem(item);
   }
   refresh();
   return node;
@@ -989,7 +1193,7 @@ function switchTab(tab) {
   state.tab = tab;
   $$('[role=tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
   $('#materials').hidden = tab !== 'materials';
-  $('#components').hidden = tab !== 'components';
+  $('#components-view').hidden = tab !== 'components';
   closeDropdowns();
   renderFilterButton();
   renderSortButton();
@@ -1029,9 +1233,58 @@ document.addEventListener('keydown', (e) => {
 $('#download-btn').addEventListener('click', () => download('download'));
 $('#brand').addEventListener('click', startOver);
 $('#start-over-hint .callout-close').addEventListener('click', hideStartOverHint);
+const TREE_DEFAULT_WIDTH = 220;
+const TREE_MIN_WIDTH = 180;
+const TREE_MAX_WIDTH = 420;
+
+function initTreeResizer() {
+  const panel = $('#component-tree');
+  const handle = $('#tree-resizer');
+  const view = $('#components-view');
+  const maxWidth = () => Math.max(TREE_MIN_WIDTH, Math.min(TREE_MAX_WIDTH, Math.floor((view.clientWidth || 1000) * 0.45)));
+  const applyWidth = (px) => {
+    const clamped = Math.round(Math.min(maxWidth(), Math.max(TREE_MIN_WIDTH, px)));
+    panel.style.setProperty('--tree-w', `${clamped}px`);
+    return clamped;
+  };
+  try {
+    const saved = Number(localStorage.getItem('treeWidth'));
+    if (saved >= TREE_MIN_WIDTH && saved <= TREE_MAX_WIDTH) panel.style.setProperty('--tree-w', `${saved}px`);
+  } catch { /* ignore storage errors */ }
+
+  let startX = 0;
+  let startW = TREE_DEFAULT_WIDTH;
+  const stop = (e) => {
+    if (!document.body.classList.contains('resizing-tree')) return;
+    document.body.classList.remove('resizing-tree');
+    handle.releasePointerCapture?.(e.pointerId);
+    const finalW = applyWidth(startW + (e.clientX - startX));
+    try { localStorage.setItem('treeWidth', String(finalW)); } catch { /* ignore */ }
+  };
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    startX = e.clientX;
+    startW = panel.getBoundingClientRect().width;
+    document.body.classList.add('resizing-tree');
+    handle.setPointerCapture?.(e.pointerId);
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!document.body.classList.contains('resizing-tree')) return;
+    applyWidth(startW + (e.clientX - startX));
+  });
+  handle.addEventListener('pointerup', stop);
+  handle.addEventListener('pointercancel', stop);
+  handle.addEventListener('dblclick', () => {
+    panel.style.setProperty('--tree-w', `${TREE_DEFAULT_WIDTH}px`);
+    try { localStorage.removeItem('treeWidth'); } catch { /* ignore */ }
+  });
+}
+
 $('#theme-btn').addEventListener('click', toggleTheme);
 systemDark.addEventListener('change', applyTheme);
 applyTheme();
+initTreeResizer();
 window.addEventListener('beforeunload', (e) => { if (changeCount() || state.undownloaded) e.preventDefault(); });
 
 console.info('%cSKP Editor%c is open source. Curious how it works, or want to help? https://github.com/Pexers/skp-editor',
