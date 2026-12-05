@@ -268,7 +268,7 @@ async function importFile(file) {
   if (!file || state.loaded) return;
   if (!/\.skp$/i.test(file.name)) return toast('Please choose a .skp file.', 'error');
   document.body.classList.add('busy');
-  toast(`Reading ${file.name}…`);
+  toast(`Reading ${file.name}...`);
   try {
     const bytes = await file.arrayBuffer();
     const data = withUrls(await call('open', { data: bytes, name: file.name }, [bytes]));
@@ -306,7 +306,7 @@ function render() {
 // Parts of the file, in the order shown. Keys match SkpFile.sizeBreakdown().
 const SIZE_PARTS = [
   ['model', 'Model geometry', 'Faces, edges, components and groups'],
-  ['textures', 'Material images', 'Texture images used by materials'],
+  ['textures', 'Material textures', 'Textures used by materials'],
   ['materials', 'Material settings & previews', 'Material settings and their small preview images'],
   ['componentPreviews', 'Component previews', 'Thumbnail images of components'],
   ['other', 'Other', 'Styles, scene previews, metadata and file structure'],
@@ -477,7 +477,7 @@ const VIEWS = {
       {
         id: 'type', label: 'Type',
         options: [
-          ['image', 'Image', (m) => m.textured && !m.solid],
+          ['textured', 'Textured', (m) => m.textured && !m.solid],
           ['colour', 'Plain colour', (m) => !m.textured || m.solid],
           ['3d', '3D', (m) => m.is3d],
         ],
@@ -492,10 +492,8 @@ const VIEWS = {
     menu: [
       ['palette', 'Name all by colour', actionNameAllByColour],
       ['flat', 'Make all 3D materials 2D', actionAll2D],
-      ['shrink', 'Reduce file size…', actionReduceSize],
-      ['replace', 'Find & replace in names…', actionFindReplace],
-      null,
-      ['trash', 'Remove all textures…', actionRemoveAllTextures, 'danger'],
+      ['shrink', 'Reduce file size...', actionReduceSize],
+      ['replace', 'Find & replace in names...', actionFindReplace],
       null,
       ['undo', 'Undo unsaved changes here', actionUndoAll],
     ],
@@ -512,7 +510,7 @@ const VIEWS = {
     badges(m, edit) {
       const badges = [];
       if (m.is3d && !edit.to2d) badges.push({ text: '3D', cls: 'dark' });
-      if (m.colorized) badges.push({ text: 'Colourised', title: 'This material recolours its texture with its own colour, so the model looks different from the image itself. The preview shows the recoloured swatch stored in the file; Download image gives the original image.' });
+      if (m.colorized) badges.push({ text: 'Colourised', title: 'This material recolours its texture with its own colour, so the model looks different from the texture itself. The preview shows the recoloured swatch stored in the file; Download texture gives the original image.' });
       if (m.textured && !m.solid) badges.push({ text: formatBytes(m.imageBytes), cls: m.imageBytes > LARGE_TEXTURE ? 'warn' : '' });
       return badges;
     },
@@ -532,7 +530,7 @@ const VIEWS = {
       const hasTexture = m.textured && !m.solid && !edit.removeTexture && m.imageEditable;
       const toggle = (field, value) => () => { setEdit('materials', m, field, value); redraw(); };
       return [
-        m.textured && iconButton('download', 'Download image', () => download('materialImage', { id: m.id })),
+        m.textured && iconButton('download', 'Download texture', () => download('materialImage', { id: m.id })),
         m.editable && iconButton('palette', `Name by colour (${colorName(m.color)})`, () => { nameByColour(m); redraw(); }),
         hasTexture && iconButton('shrink', edit.optimize ? 'Cancel texture optimization' : `Optimize texture (max ${DEFAULT_OPTIMIZE.maxSize} px)`,
           toggle('optimize', edit.optimize ? null : DEFAULT_OPTIMIZE), { active: Boolean(edit.optimize) }),
@@ -583,10 +581,10 @@ const VIEWS = {
     ],
     // Items of the Actions menu; null draws a separator.
     menu: [
-      ['replace', 'Find & replace in names…', actionFindReplace],
+      ['replace', 'Find & replace in names...', actionFindReplace],
       null,
-      ['user', 'Set authors for all…', () => actionAuthors('set')],
-      ['user-x', 'Clear all authors…', () => actionAuthors('clear'), 'danger'],
+      ['user', 'Set authors for all...', () => actionAuthors('set')],
+      ['user-x', 'Clear all authors...', () => actionAuthors('clear'), 'danger'],
       null,
       ['undo', 'Undo unsaved changes here', actionUndoAll],
     ],
@@ -1056,27 +1054,6 @@ async function actionReduceSize() {
   toast('Size reduction is ready. Save to apply it; you\'ll see the new file size.', 'success');
 }
 
-async function actionRemoveAllTextures() {
-  const list = state.data.materials.filter((m) => m.textured && !m.solid && m.imageEditable);
-  if (!list.length) return toast('There are no textures to remove.');
-  const total = list.reduce((s, m) => s + m.imageBytes, 0);
-  const ok = await openDialog({
-    title: 'Remove all textures?',
-    body: [
-      el('p', {}, `Every image material (${list.length}) becomes a solid colour matching its texture's average. This frees about ${formatBytes(total)}.`),
-      el('p', { class: 'hint' }, 'You can undo before saving. After saving, download your original file again to get the textures back.'),
-    ],
-    okText: 'Remove textures', danger: true,
-  });
-  if (!ok) return;
-  list.forEach((m) => {
-    setEdit('materials', m, 'optimize', null);
-    setEdit('materials', m, 'removeTexture', true);
-  });
-  render();
-  toast(`${list.length} textures will be removed when you save.`, 'success');
-}
-
 async function actionUndoAll() {
   const kind = state.tab;
   const n = tabChangeCount(kind);
@@ -1138,7 +1115,7 @@ async function save() {
   if (problem) return toast(problem, 'error');
   state.busy = true;
   document.body.classList.add('busy');
-  $('#save-btn span').textContent = 'Saving & verifying…';
+  $('#save-btn span').textContent = 'Saving & verifying...';
   updateChangeCount();
   try {
     const data = withUrls(await call('save', { edits: state.edits }));

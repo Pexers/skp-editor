@@ -204,7 +204,7 @@ function cleanOptimize(opt) {
 function cleanName(name, what) {
   const n = String(name ?? '').trim();
   if (!n) throw new EditError(`${what} name cannot be empty.`);
-  if (n.length > MAX_NAME_LENGTH) throw new EditError(`${what} name "${n.slice(0, 40)}…" is too long.`);
+  if (n.length > MAX_NAME_LENGTH) throw new EditError(`${what} name "${n.slice(0, 40)}..." is too long.`);
   return n;
 }
 

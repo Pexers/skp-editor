@@ -27,6 +27,11 @@ and make it smaller, all without installing anything.
 - **Open.** Every line of code is here, so you can check exactly what
   happens to your file.
 
+| Materials | Components |
+| :---: | :---: |
+| ![Materials tab with file size breakdown and bulk actions menu](.github/assets/screenshot-materials.png) | ![Components tab with hierarchy tree and bulk actions menu](.github/assets/screenshot-components.png) |
+| *File size breakdown, 3D and 2D previews, and bulk actions.* | *Resizable hierarchy tree, author editing, placement badges, and bulk actions.* |
+
 ## Table of contents
 
 - [Features](#features)

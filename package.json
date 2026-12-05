@@ -1,6 +1,6 @@
 {
   "name": "skp-editor",
-  "version": "2.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Browser app to rename materials, components and groups, set component authors and reduce the size of .skp files. Files never leave the device.",
   "type": "module",
